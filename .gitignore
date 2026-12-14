@@ -1,0 +1,12 @@
+node_modules/
+data/
+.env
+*.sqlite*
+*.zip
+.cache/
+.browsers/
+artifacts/
+
+.playwright-cli/
+output/
+.DS_Store
