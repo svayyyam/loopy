@@ -1,0 +1,2 @@
+ALTER TABLE agent_runs ADD COLUMN reply_to TEXT REFERENCES agent_runs(id) ON DELETE SET NULL;
+ALTER TABLE agent_runs ADD COLUMN draft TEXT NOT NULL DEFAULT '{}';

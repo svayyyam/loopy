@@ -2,16 +2,18 @@
 export function createModel({url, model, apiKey = '', timeoutMs = 90000} = {}) {
   if (!url || !model) return null;
   const endpoint = new URL(url);
-  if (endpoint.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)) {
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
+  if (endpoint.protocol !== 'https:' && !local) {
     throw new Error('Remote AI connections require HTTPS');
   }
-  return async function generate({system, input, signal}) {
+  return async function generate({system, input, schema, signal}) {
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: {'Content-Type': 'application/json', ...(apiKey ? {Authorization: `Bearer ${apiKey}`} : {})},
       body: JSON.stringify({
         model,
         messages: [{role: 'system', content: system}, {role: 'user', content: JSON.stringify(input)}],
+        ...(local && schema ? {response_format:{type:'json_schema',json_schema:{name:'loopy_reply',schema}}} : {}),
         stream: false,
         max_tokens: 1800,
         temperature: 0.5

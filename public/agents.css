@@ -10,14 +10,13 @@
 .agent-eyelid{position:absolute;top:24.3%;width:8%;height:6.5%;border-radius:50%;background:linear-gradient(150deg,#f9de67,#cf9d20);transform:scaleY(0);transform-origin:center;animation:agent-blink 6.3s infinite;pointer-events:none}
 .eye-left{left:41%}.eye-right{left:54%}
 .kin .agent-eyelid{background:linear-gradient(150deg,#eda0b1,#c96a87);height:7%;animation-delay:1.5s}
-.cue .agent-eyelid{background:linear-gradient(150deg,#b9cce0,#7a98b9);animation-delay:3s}
 .working .agent-character{animation:agent-rock 1.35s ease-in-out infinite alternate}
 @keyframes agent-rock{from{transform:rotate(-9deg)}to{transform:rotate(9deg)}}
 @keyframes agent-pop{from{transform:scale(.65);opacity:0}to{transform:scale(1);opacity:1}}
 @keyframes agent-blink{0%,44%,49%,100%{transform:scaleY(0)}46%,47%{transform:scaleY(1)}}
 .agent-panel{position:fixed;z-index:79;top:22px;bottom:22px;left:100px;width:min(430px,calc(100vw - 120px));display:flex;flex-direction:column;background:#faf7fc;border:1px solid #e3dce9;border-radius:25px;box-shadow:0 16px 70px #20102c40;overflow:hidden;animation:agent-panel-in .25s ease-out}
 @keyframes agent-panel-in{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:translateX(0)}}
-.agent-panel.kin{--agent-accent:#edb1c2}.agent-panel.cue{--agent-accent:#b2c9e7}
+.agent-panel.kin{--agent-accent:#edb1c2}
 .agent-header{display:flex;align-items:center;min-height:130px;background:linear-gradient(135deg,#eee4f2,#faf6fc);padding:0 15px 0 0;border-bottom:1px solid #e8e0ed;flex-shrink:0}
 .agent-header h2{font-size:26px;margin:0 0 4px;letter-spacing:-.7px}.agent-header p{font-size:14px;margin:0;color:#69596f}.agent-portrait{width:145px;flex-shrink:0}
 .agent-close{align-self:flex-start;margin:12px 0 0 auto;background:#fff;border:1px solid #e3dce9;border-radius:50%;width:32px;height:32px;font-size:23px;cursor:pointer;color:#40334b}
@@ -38,7 +37,7 @@
 @media(max-width:600px){.agent-dock{left:4px;padding:6px 2px;gap:5px;border-radius:20px}.agent-button{width:49px}.agent-character{width:49px}.agent-button span:not(.agent-character):not(.agent-eyelid){font-size:11px}.agent-panel{left:62px;width:calc(100vw - 70px);top:8px;bottom:8px;border-radius:18px}.agent-character.large{width:100px}.agent-portrait{width:105px}.agent-header{min-height:105px}.agent-header h2{font-size:22px}.agent-header p{font-size:12px}.agent-close{width:28px;height:28px}.agent-history{padding:12px}.user-message{margin-left:12px}.agent-context{padding:10px 12px}.agent-header{padding-right:9px}}
 @media(prefers-reduced-motion:reduce){#loopy-agents *,#loopy-agents *::before,#loopy-agents *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
-.final-agent-team{display:flex;justify-content:center;background:#ded2e6}.team-art .final-agent-team img{width:33.333%;max-height:340px;object-fit:contain}.feature-character{display:block;width:110px;height:110px;object-fit:cover;border-radius:24px;margin-bottom:20px}
+.final-agent-team{display:flex;justify-content:center;background:#ded2e6}.team-art .final-agent-team img{width:50%;max-height:340px;object-fit:contain}.feature-character{display:block;width:110px;height:110px;object-fit:cover;border-radius:24px;margin-bottom:20px}
 
 /* Brushed silver, with characters peeking over the edge of each button. */
 .agent-dock{left:0;padding:13px 8px 13px 2px;gap:13px;border-radius:0 25px 25px 0;border:1px solid #f5f6f8;border-left:0;background:repeating-linear-gradient(0deg,#ffffff0d 0px,#ffffff0d 1px,#2c33410b 1px,#2c33410b 2px),linear-gradient(112deg,#9297a1 0%,#e5e7eb 20%,#fafbfc 42%,#b5bac3 68%,#d8dbe1 100%);box-shadow:inset 0 1px 1px #fff,inset -2px 0 3px #6b728052,5px 10px 25px #0003;overflow:visible}
@@ -58,3 +57,13 @@
 .agent-expand{align-self:flex-start;margin:12px 5px 0 auto;background:linear-gradient(#fff,#e5e8ee);border:1px solid #afb6c3;border-radius:50%;width:32px;height:32px;flex-shrink:0;font-size:21px;cursor:pointer;color:#364052}.agent-close{margin-left:0;flex-shrink:0;background:linear-gradient(#fff,#e5e8ee);border-color:#afb6c3}
 .agent-panel.expanded{left:100px;right:16px;top:12px;bottom:12px;width:auto;border-radius:24px}.agent-panel.expanded .agent-history{padding-left:max(24px,calc((100% - 780px)/2));padding-right:max(24px,calc((100% - 780px)/2))}.agent-panel.expanded #agent-compose{padding-left:max(24px,calc((100% - 780px)/2));padding-right:max(24px,calc((100% - 780px)/2))}.agent-panel.expanded .agent-context{padding-left:28px;padding-right:28px}.agent-chat-expanded{overflow:hidden}
 @media(max-width:600px){.agent-dock{padding:9px 3px 9px 0;gap:10px;border-radius:0 18px 18px 0}.agent-button{width:53px;min-height:67px}.agent-peek{width:51px;height:42px}.agent-peek .agent-character{width:76px;left:-17px;top:-5px}.agent-button[aria-pressed=true] .agent-peek{height:65px}.agent-button[aria-pressed=true] .agent-peek .agent-character{left:-12px;top:-2px}.agent-expand,.agent-close{width:27px;height:27px;font-size:18px;margin-top:8px}.agent-header{padding-right:6px}.agent-panel.expanded{left:62px;right:6px;top:6px;bottom:6px;border-radius:16px}.agent-panel.expanded .agent-history,.agent-panel.expanded #agent-compose{padding-left:12px;padding-right:12px}.agent-header h2{font-size:20px}.agent-portrait{width:82px}.agent-character.large{width:85px}.agent-header p{max-width:90px;line-height:1.4}}
+
+.agent-draft { margin:12px 0; padding:12px; border:1px solid #d8dce3; border-radius:12px; background:#fff; }
+.agent-draft dl { margin:0; }
+.agent-draft dt { font-weight:650; }
+.agent-draft dd { margin:2px 0 10px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.agent-draft button { border:1px solid #c9ced8; border-radius:9px; padding:7px 10px; background:#f6f7f9; font:inherit; font-size:12px; cursor:pointer; }
+.loopy-peek img { display:block; width:100%; height:100%; padding:6px; object-fit:contain; }
+#agent-compose .agent-starters { justify-content:flex-start; margin:0 0 8px; }
+#agent-compose .agent-replying { margin:0 0 8px; }
+#agent-compose .agent-starters button,#agent-compose .agent-replying button { padding:5px 10px; font-size:12px; background:#edf0f5; }

@@ -29,7 +29,7 @@ async function completed(c,agent) {
   throw new Error('Run did not finish');
 }
 
-test('agent runs persist, consult with selected context, deduplicate and isolate user records',async t=>{
+test('Spark persists one reply per request and isolates selected context',async t=>{
   const calls=[];
   const {register}=await fixture(t,{model:async input=>{calls.push(input);await new Promise(r=>setTimeout(r,25));return 'A thoughtful, editable reply';}});
   const {c:a}=await register('agent-a'),{c:b}=await register('agent-b');
@@ -42,9 +42,11 @@ test('agent runs persist, consult with selected context, deduplicate and isolate
   const duplicate=await a('/agents/runs','POST',body);assert.equal(duplicate.value.id,first.value.id);
   assert.equal((await a('/agents/runs','POST',{...body,request_key:'request-0002'})).status,409);
   assert.equal((await b('/agents/runs','POST',{...body,request_key:'foreign-0001'})).status,404);
-  const cue=await a('/agents/runs','POST',{...body,agent:'cue',request_key:'request-0003'});assert.equal(cue.status,202);
-  const run=await completed(a,'spark');await completed(a,'cue');
-  assert.equal(run.state,'completed');assert.equal(run.consultations[0].agent,'cue');
+  assert.equal((await a('/agents/runs','POST',{...body,agent:'kin',request_key:'request-0003'})).status,202);
+  await completed(a,'kin');
+  const run=await completed(a,'spark');
+  assert.equal(run.state,'completed');assert.deepEqual(run.consultations,[]);
+  assert.equal(calls.length,2);
   assert.equal((await b('/agents/spark/runs')).value.length,0);
   assert.ok(calls.every(call=>call.input.preferences==='Short Hindi videos'));
   assert.ok(!JSON.stringify(calls).includes(privateProject.topic));
@@ -54,11 +56,11 @@ test('agent runs persist, consult with selected context, deduplicate and isolate
 test('model errors and deadlines settle runs and allow explicit retry',async t=>{
   const {register}=await fixture(t,{runTimeoutMs:25,model:()=>new Promise(()=>{})});
   const {c}=await register('timeout');
-  const body={agent:'cue',prompt:'Teach me',request_key:'timeout-0001',context_refs:[]};
+  const body={prompt:'Teach me',request_key:'timeout-0001',context_refs:[]};
   await c('/agents/runs','POST',body);
-  const run=await completed(c,'cue');assert.equal(run.state,'failed');assert.ok(run.error.includes('retry'));
+  const run=await completed(c,'spark');assert.equal(run.state,'failed');assert.ok(run.error.includes('retry'));
   assert.equal((await c('/agents/runs','POST',{...body,request_key:'timeout-0002'})).status,202);
-  await completed(c,'cue');
+  await completed(c,'spark');
 });
 
 test('invited registration and agreement guidance respect the acceptance boundary',async t=>{
@@ -78,34 +80,71 @@ test('invited registration and agreement guidance respect the acceptance boundar
   assert.equal((await creator(`/agreements/${agreement.id}/guidance`,'PUT',{content:'Change'})).status,403);
 });
 
-test('Loopy routes goals, shares follow-ups across specialists and scopes them to the selected records', async t => {
+test('Spark continues saved Cue turns and keeps draft fields separate from coaching', async t => {
   const calls = [];
-  const {register} = await fixture(t, {model: async ({input}) => {
-    calls.push(input);
-    return 'A usable response';
+  const {register,db} = await fixture(t,{model:async call=>{
+    calls.push(call);
+    return JSON.stringify({reply:'Put the result first.',draft:{hook:'Three lunches from one pantry.',script:'Show the results.',caption:'Prep with me.'}});
   }});
-  const {c} = await register('shared-chat');
+  const {c,user} = await register('legacy-chat');
   const other = await register('different-owner');
-  const project = (await c('/projects','POST',{
-    title:'Pantry',topic:'Local recipes',language:'English',script:'A usable response'
-  })).value;
-  assert.equal(project.script, 'A usable response');
+  const project = (await c('/projects','POST',{title:'Pantry',topic:'Local recipes',language:'English'})).value;
   const refs = [{kind:'project',id:project.id}];
-  async function ask(prompt, agent, context, expected) {
-    const result = await c('/agents/runs','POST',{
-      agent,prompt,context_refs:context,request_key:'shared-chat-'+calls.length
-    });
-    assert.equal(result.status,202);
-    assert.equal(result.value.agent,expected);
-    assert.equal((await completed(c,expected)).state,'completed');
-    return calls.at(-1);
-  }
-  await ask('Draft a short Reel','auto',refs,'spark');
-  const followUp = await ask('Review the opening','auto',refs,'cue');
-  assert.equal(followUp.recent_conversation[0].agent,'spark');
-  const next = await ask('Write a brand pitch','auto',[],'kin');
-  assert.deepEqual(next.recent_conversation,[]);
-  await ask('Review the campaign','spark',[],'spark');
-  assert.deepEqual((await c('/agents/runs')).value.map(r=>r.agent),['spark','cue','kin','spark']);
+  const timestamp = new Date(Date.now()-2*86400000).toISOString();
+  db.prepare(`INSERT INTO agent_runs(id,owner,agent,request_key,prompt,context_refs,state,response,consultations,created_at,updated_at)
+    VALUES(?,?,'cue',?,?,?,'completed',?,?,?,?)`).run(
+    'legacy-cue-turn',user.id,'legacy-chat-001','Review my pantry Reel',JSON.stringify(refs),'Try showing the result first.',
+    '[{"agent":"spark","response":"Show the lunches."}]',timestamp,timestamp
+  );
+  assert.equal((await c('/agents')).value.agent,'spark');
+  const [legacy] = (await c('/agents/spark/runs')).value;
+  assert.equal(legacy.agent,'cue');
+  assert.deepEqual(legacy.context_refs,refs);
+  assert.equal(legacy.consultations[0].agent,'spark');
+  const more = db.prepare(`INSERT INTO agent_runs(id,owner,agent,request_key,prompt,context_refs,state,response,created_at,updated_at)
+    VALUES(?,?,'spark',?,'Another message','[]','completed','Another response',?,?)`);
+  for (let i=0;i<80;i++) more.run('turn-'+i,user.id,'more-turn-'+i,timestamp,timestamp);
+  const latest = (await c('/agents/runs')).value;
+  assert.equal(latest.length,80);
+  assert.ok(!latest.some(run=>run.id===legacy.id));
+  const earlier = (await c('/agents/runs?before='+latest[0].position)).value;
+  assert.equal(earlier[0].id,legacy.id);
+  const request = {prompt:'Rewrite the hook and explain why',reply_to:legacy.id,request_key:'legacy-chat-002'};
+  assert.equal((await other.c('/agents/runs','POST',request)).status,404);
+  const started = (await c('/agents/runs','POST',request)).value;
+  assert.equal(started.agent,'spark');
+  assert.deepEqual(started.context_refs,refs);
+  const result = await completed(c,'spark');
+  assert.equal(result.reply_to,legacy.id);
+  assert.equal(result.response,'Put the result first.');
+  assert.equal(result.draft.hook,'Three lunches from one pantry.');
+  assert.match(calls[0].system,/practical exercise or experiment/);
+  assert.equal(calls[0].input.recent_conversation[0].answer,legacy.response);
+  assert.equal(calls[0].input.selected[0].record.title,'Pantry');
+  assert.equal((await c('/agents/runs','POST',request)).value.id,started.id);
+  const duplicateCue = await c('/agents/runs','POST',{agent:'cue',prompt:legacy.prompt,request_key:'legacy-chat-001',context_refs:refs});
+  assert.equal(duplicateCue.value.id,legacy.id);
+  assert.equal((await c('/agents/cue/runs')).value.length,1);
   assert.deepEqual((await other.c('/agents/runs')).value,[]);
+});
+
+test('Kin serves brands and only supplies public creators to the model', async t => {
+  const calls=[];
+  const {register}=await fixture(t,{model:async call=>{
+    calls.push(call);
+    return JSON.stringify({reply:'This creator covers food.',draft:{title:'Lunch series',brief:'Three budget lunches',invitation:'Want to discuss the series?',recipient:call.input.candidates[0].id,guidance:'Too early'}});
+  }});
+  const {c:brand}=await register('kin-brand','brand');
+  const {c:creator,user}=await register('kin-public');
+  await register('kin-private');
+  await creator('/profile','PUT',{name:'Food creator',language:'English',category:'Food',city:'Jaipur',bio:'Budget lunches',private_notes:'',is_public:true,analytics_consent:false});
+  assert.equal((await brand('/agents')).value.agent,'kin');
+  const body={prompt:'Find creators for a lunch series',request_key:'brand-kin-01',context_refs:[]};
+  assert.equal((await brand('/agents/runs','POST',body)).value.agent,'kin');
+  const result=await completed(brand,'kin');
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0].input.candidates.map(c=>c.id),[user.id]);
+  assert.equal(result.draft.recipient,user.id);
+  assert.equal(result.draft.guidance,undefined);
+  assert.deepEqual((await creator('/interests')).value,[]);
 });

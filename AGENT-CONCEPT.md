@@ -1,12 +1,12 @@
 # Loopy dashboard flow
 
-Creators and brands start on Overview. They can write a goal, adapt a suggested prompt, open recent work or act on an outstanding invitation, agreement or review.
+Creators and brands start on Overview. They can type a goal or open the chat with a suggested prompt.
 
-- **Creator** — Outline a week of posts, write a Reel or pitch a partner. Choose Start a project on a reply, edit the script and save it. Log an experiment and use its observations to plan the next post.
-- **Brand** — Draft a campaign, identify matching creators or review results. Choose Draft campaign on a reply, set the budget and deadline, review the brief and save. Manage terms, guidance, submissions and approvals in Campaigns.
+- **Creators use Spark.** Draft hooks, scripts and captions, ask for feedback, or combine both in one conversation. Create and Coach fill in starter prompts. Review draft fields in the project editor before saving, or use coaching to plan the next experiment.
+- **Brands use Kin.** Draft a campaign, explain creator fit using opted-in profiles, and review and send an invitation in Campaigns. Draft detailed guidance from an accepted agreement. Campaigns also holds terms, submissions and approvals.
 
 ## Conversation
 
-Auto routes each request by keywords. The user can pick Spark, Cue or Kin on the left and return to Auto in the chat header. One specialist consults a second specialist before answering. The reply shows both the lead and the consultation. Each submitted request keeps its own context while the user switches.
+The server assigns each account its agent from its role. Each request makes one model call with the user’s preferences, authorized attachments and recent relevant turns. A creator can continue an earlier Cue reply in Spark. Loopy retains the original message, attribution and attachments.
 
-The timeline belongs to the signed-in account. The model receives the current request, role, saved preferences, selected records and up to three recent completed exchanges with matching attachments. Partnership tasks can also use opted-in directory profiles. A user reviews and sends outreach or submits content explicitly.
+Workspace permissions continue to govern discovery, invitations, agreements and submissions. Generated text can fill editable fields. Users save drafts, send invitations and share guidance explicitly.

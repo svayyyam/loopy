@@ -4,17 +4,15 @@
 
 Run `npm start` with Node 24+. The local `.env` connects the agent chats to Ollama at `127.0.0.1:11434`, using the installed `gemma3:1b` model. Start Ollama before sending a message. AI_URL, AI_MODEL and AI_API_KEY can select another compatible chat-completions service. The model key stays on the server.
 
-From Overview, type a goal or pick a starter. Auto uses prompt keywords to select Spark for drafting, Cue for coaching or Kin for campaigns and partnerships. The left buttons override routing. All three share one saved timeline. The latest 80 turns appear in chat. Up to three completed turns with the same selected records supply follow-up context. Switching specialists keeps the current draft and attachments.
+From Overview, creators open Spark to draft content, get feedback or combine both in one conversation. Create and Coach are starter prompts. Brands open Kin to draft campaigns, find public creators and prepare invitations. The server assigns the agent from the signed-in role.
 
-Creators can turn a reply into an editable project script and brands can use it to prepare a campaign brief. Review the fields and save to continue. Overview shows recent work and flags pending invitations, terms, submissions and revisions.
+Each account has its own timeline. Open earlier messages to find past work, and use Continue in Spark on a Cue reply to carry its selected records into a follow-up. Past Cue messages retain their original attribution. The model uses up to three relevant completed turns and attachments the account can still access.
 
-Users explicitly save reusable preferences. Each run makes one bounded consultation with another agent, and continues when the user switches specialists. Failed or interrupted runs expose a retry action. A server restart marks unfinished runs as interrupted. The default development limit is 60 runs per account per day.
+Open generated drafts in the project or campaign editor to review the fields before saving. Brands preview and send invitations explicitly. Campaign guidance is shared only after both parties accept the agreement. Both account roles can use Discover and manage their collaborations in the workspace.
 
-The left-side metallic character buttons peek out at an angle. Clicking reveals the character upright beside its chat. Double-clicking expands the chat, with a separate expand/restore control available. Characters blink and rock while working. Reduced-motion settings disable animation.
+One model call handles each request. Failed or interrupted runs expose a retry action, and a restart marks unfinished runs as interrupted. The default development limit is 60 runs per account per day. Click the dock character to open chat or double-click to expand it. Reduced-motion settings disable animation.
 
-Campaign guidance is shared after both parties accept. The creator's campaign response hides the full brief before acceptance, and the agreement picker includes creators with accepted interest even if their public profile is later hidden.
-
-`npm test` covers the existing workflows plus selected-context access, consultations, duplicate requests, timeouts, invitation gating, guidance access, agent switching and chat expansion. A live local Ollama run was verified with Spark consulting Cue. Hosted AI and the online pilot still need the user's provider and hosting choice.
+`npm test` covers role routing, Cue continuations, selected-context access, duplicate requests, timeouts, reviewed draft handoffs, invitation sending and chat expansion.
 
 For deployment, use a single Node service with persistent SQLite storage. Set NODE_ENV=production, COOKIE_SECURE=true and INVITED_EMAILS to the comma-separated invited addresses. Terminate HTTPS at the host's proxy. Server startup checks the pilot access configuration. Backups and public deployment are pending selection of hosting.
 
