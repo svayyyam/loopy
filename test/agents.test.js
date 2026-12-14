@@ -42,6 +42,7 @@ test('Spark persists one reply per request and isolates selected context',async 
   const duplicate=await a('/agents/runs','POST',body);assert.equal(duplicate.value.id,first.value.id);
   assert.equal((await a('/agents/runs','POST',{...body,request_key:'request-0002'})).status,409);
   assert.equal((await b('/agents/runs','POST',{...body,request_key:'foreign-0001'})).status,404);
+  await completed(a,'spark');
   assert.equal((await a('/agents/runs','POST',{...body,agent:'kin',request_key:'request-0003'})).status,202);
   await completed(a,'kin');
   const run=await completed(a,'spark');

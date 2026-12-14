@@ -102,9 +102,9 @@ function auth() {
  </header>
  <section class="desktop-hero" aria-labelledby="hero-title">
   <div class="hero-eyebrow"><span></span> YOUR CREATIVE WORK, IN THE LOOP</div>
-  <h1 id="hero-title">More room for<br>your <em>next big thing.</em></h1>
-  <p class="hero-description">From “what should I make?” to “let’s work together.”<br>Spark helps creators draft and improve content.<br>Kin helps brands find creators and plan campaigns.</p>
-  <div class="hero-actions"><button class="landing-button yellow" data-action="get-started">Start creating <span aria-hidden="true">↗</span></button><a class="text-link" href="#product">Explore the workspace <span aria-hidden="true">↓</span></a></div>
+  <h1 id="hero-title">Find creators<br>for your <em>next campaign.</em></h1>
+  <p class="hero-description">Your brief. A thoughtful creator shortlist.<br>You approve every next step.</p>
+  <div class="hero-actions"><button class="landing-button yellow" data-action="get-started">Start your brief <span aria-hidden="true">↗</span></button></div>
   <div class="hero-stage" id="product">
    <div class="stage-film"><video id="creator-film" muted loop playsinline preload="metadata" poster="/assets/creator-film.jpg" tabindex="-1" aria-hidden="true"><source src="/assets/creator-film.mp4" type="video/mp4"></video></div>
    <div class="stage-caption"><span class="stage-kicker">FOR THE PEOPLE WHO MAKE THINGS</span><p>Your voice.<br>Your vision.<br><em>Your next move.</em></p><button class="film-control" data-action="video-toggle" aria-controls="creator-film">Ⅱ Pause film</button></div>
@@ -169,6 +169,7 @@ function auth() {
  <footer class="landing-footer"><div class="footer-main"><a href="#top" class="footer-logo" aria-label="Loopy home"><img src="/assets/loopy-wordmark.png" alt="Loopy" width="1560" height="624"></a><p>Create with Spark. Plan campaigns with Kin.</p><nav aria-label="Footer"><a href="#product">Product</a><a href="#brands">For brands</a><a href="#guides">Guides</a><button data-action="intro-replay">Replay intro ↗</button></nav></div><div class="footer-bottom"><span>© ${new Date().getFullYear()} Loopy · The Algorythm behind Loopy</span><div><a href="https://mixkit.co/free-stock-video/influencer-recording-with-a-camera-34476/" target="_blank" rel="noopener noreferrer">Film by Ruben Velasco</a><a href="https://www.pexels.com/photo/video-recording-of-a-man-7230911/" target="_blank" rel="noopener noreferrer">Photo by MART PRODUCTION</a></div></div></footer>
  </main>`;
  updateVideo();
+ setupStudio();
 }
 
 function selectDemo(stage) {
@@ -301,7 +302,7 @@ app.addEventListener('click',async event=>{const flipButton=event.target.closest
   front.setAttribute('aria-hidden',String(flipped));front.inert=flipped;
   back.setAttribute('aria-hidden',String(!flipped));back.inert=!flipped;
   card.querySelectorAll('.flip-card-toggle').forEach(button=>button.setAttribute('aria-pressed',String(flipped)));
-  card.querySelector('.flip-card-toggle[aria-pressed="'+flipped+'"]').focus();
+  (flipped?back:front).querySelector('.flip-card-toggle').focus();
   return;
  }
  const guideLink=event.target.closest('a[href^="#guide-"]');
@@ -403,3 +404,16 @@ app.addEventListener('submit',async event=>{event.preventDefault();const f=event
  toast('Saved');await render();
  }catch(e){const el=document.createElement('div');el.className='error full';el.setAttribute('role','alert');el.textContent=e.message;f.append(el);}finally{if(b)b.disabled=false;}});
 try{const me=await api('/me');user=me.user;csrf=me.csrf;}catch{}render();
+
+function setupStudio(){
+ const hero=document.querySelector('.desktop-hero');if(!hero)return;
+ hero.insertAdjacentHTML('afterend',`<section class="shot-lab" aria-label="Frame a shot"><div class="silver-field" aria-hidden="true">${Array.from({length:90},(_,i)=>`<i class="cell cell-${i%7}"></i>`).join('')}</div><div class="shot-controls"><h2>Frame a shot.</h2><p>A little direction changes the whole picture.</p><label>Framing <input type="range" min="100" max="150" value="100" data-shot="zoom"></label><label>Angle <input type="range" min="-8" max="8" value="0" data-shot="angle"></label><output class="shot-code">scale(1.00) rotate(0deg)</output></div></section><section class="studio-canvas landing-section" aria-label="Campaign canvas"><div class="section-heading"><h2>From a thought<br><em>to a shared plan.</em></h2><p>Your working canvas. Saved on this device as you write.</p></div><div class="page-stack"><button class="page-prev" aria-label="Previous canvas page">←</button><div class="canvas-paper"><span class="section-kicker">01 / 03 · BRIEF</span><h3>Your next campaign</h3><label class="sr-only" for="canvas-writing">Campaign canvas notes</label><textarea id="canvas-writing" placeholder="What are you making? Who should it reach? What does a good result look like?"></textarea><p class="canvas-status" role="status">Ready when you are.</p></div><button class="page-next" aria-label="Next canvas page">→</button></div></section><section class="studio-note landing-section" aria-label="Studio note"><div class="paper-note"><span aria-hidden="true" class="ink-mark">✳ ↗</span><span class="section-kicker">A NOTE FROM THE STUDIO</span><h2>Small teams.<br><em>Original work.</em></h2><p>We’re building Loopy for the people who make things and the brands who believe in them. A clear brief, the right people, and room to do your best work.</p><p>P.S. You always have the final say.</p></div></section><section class="editorial-project landing-section" aria-label="Project view"><img src="/assets/creator-film.jpg" alt="Creator framing a campaign film"><div><span class="section-kicker">PROJECT STUDY · ILLUSTRATIVE EXAMPLE</span><h2>The everyday<br><em>lunch series.</em></h2><dl><dt>FORMAT</dt><dd>Three short films</dd><dt>BRIEF</dt><dd>Make everyday cooking feel possible</dd><dt>STATUS</dt><dd>Creative review</dd></dl><blockquote>“Show the useful part first.”</blockquote><p class="review-line">★★★★★ · Example creative direction</p><p>Review the hook, the story and the final frame before approving a deliverable.</p></div></section>`);
+ const pages=['BRIEF','SHORTLIST','DELIVERABLE'];let page=0;const writing=document.querySelector('#canvas-writing');let notes=['','',''];try{const saved=JSON.parse(localStorage.getItem('loopy-canvas-v1'));if(Array.isArray(saved)&&saved.length===3)notes=saved;}catch{}
+ function show(){writing.value=notes[page];document.querySelector('.canvas-paper .section-kicker').textContent=`0${page+1} / 03 · ${pages[page]}`;writing.setAttribute('aria-label',pages[page]+' notes');document.querySelector('.canvas-paper h3').textContent=['Your next campaign','People who fit','Make it worth sharing'][page];}
+ writing.addEventListener('input',()=>{notes[page]=writing.value;try{localStorage.setItem('loopy-canvas-v1',JSON.stringify(notes));document.querySelector('.canvas-status').textContent='Saved on this device.';}catch{document.querySelector('.canvas-status').textContent='Storage unavailable. Keep a copy before leaving.';}});
+ document.querySelector('.page-prev').onclick=()=>{page=(page+2)%3;show();};document.querySelector('.page-next').onclick=()=>{page=(page+1)%3;show();};show();
+ for(const slider of document.querySelectorAll('[data-shot]'))slider.addEventListener('input',()=>{const zoom=document.querySelector('[data-shot="zoom"]').value/100,angle=document.querySelector('[data-shot="angle"]').value;document.querySelector('.stage-film video').style.transform=`scale(${zoom}) rotate(${angle}deg)`;document.querySelector('.shot-code').textContent=`scale(${zoom.toFixed(2)}) rotate(${angle}deg)`;});
+ const field=document.querySelector('.silver-field');field.addEventListener('pointermove',e=>{if(motionPreference?.matches)return;for(const cell of field.children){const r=cell.getBoundingClientRect(),dx=r.x+r.width/2-e.clientX,dy=r.y+r.height/2-e.clientY,d=Math.hypot(dx,dy);cell.style.transform=d<100?`translate(${dx*.25}px,${dy*.25}px)`:'';}});field.addEventListener('pointerleave',()=>{for(const c of field.children)c.style.transform='';});
+ if(typeof IntersectionObserver!=='undefined'&&!motionPreference?.matches){const observer=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add('revealed');observer.unobserve(entry.target);}}),{threshold:.08});for(const section of document.querySelectorAll('.landing-section')){section.classList.add('reveal-section');observer.observe(section);}}
+ for(const card of document.querySelectorAll('.workflow-card')){card.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'&&!card.classList.contains('is-flipped'))card.querySelector('.flip-card-front button').click();});}
+}

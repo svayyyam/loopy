@@ -55,7 +55,8 @@ test('creator continues Cue in Spark and reviews draft fields before saving',asy
   return JSON.stringify({reply:'The result gives viewers a reason to stay.',draft:{hook:'New hook',script:'Show the result.',caption:'A new caption'}});
  });
  assert.ok(find('[data-agent="spark"]'));
- assert.equal(find('[data-agent="cue"],[data-agent="kin"]'),null);
+ assert.equal(find('[data-agent="cue"]'),null);
+ assert.ok(find('[data-agent="kin"]'));
  const owner=db.prepare('SELECT id FROM users').get().id;
  const time=new Date().toISOString();
  db.prepare('INSERT INTO projects(id,owner,title,topic,language,hook,script,caption,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
@@ -91,7 +92,8 @@ test('brand reviews Kin’s invitation in Campaigns before sending',async t=>{
   reply:'This creator focuses on food.',draft:{invitation:'Would you like to discuss our food campaign?',recipient:input.candidates[0].id}
  }));
  assert.ok(find('[data-agent="kin"]'));
- assert.equal(find('[data-agent="spark"],[data-agent="cue"]'),null);
+ assert.equal(find('[data-agent="cue"]'),null);
+ assert.ok(find('[data-agent="spark"]'));
  db.prepare("INSERT INTO users(id,email,password,role,created_at) VALUES('public-creator','public@example.test','unused','creator',?)").run(new Date().toISOString());
  db.prepare("INSERT INTO profiles(user_id,name,language,category,is_public) VALUES('public-creator','Public Creator','English','Food',1)").run();
  find('[data-agent="kin"]').click();
