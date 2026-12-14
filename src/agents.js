@@ -25,6 +25,11 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
     return all('SELECT * FROM (SELECT * FROM agent_runs WHERE owner=? AND agent=? ORDER BY rowid DESC LIMIT 80) ORDER BY created_at', owner, agent).map(parseRun);
   }
 
+  function timeline(owner) {
+    return all(`SELECT * FROM (SELECT rowid AS position, * FROM agent_runs
+      WHERE owner=? ORDER BY rowid DESC LIMIT 80) ORDER BY position`, owner).map(parseRun);
+  }
+
   function records(owner) {
     return [
       ...all('SELECT id,title FROM projects WHERE owner=?', owner).map(r => ({kind:'project', id:r.id, label:r.title})),
@@ -68,7 +73,9 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
         })]);
       };
       // One bounded consultation keeps the run predictable and uses the same selected context.
-      const helper = row.agent === 'spark' ? 'cue' : row.agent === 'cue' ? 'spark' : 'cue';
+      const partnerTask = /creator match|sponsor|outreach|partnership|collab|invit|influencer/i.test(row.prompt);
+      const helper = partnerTask && row.agent !== 'kin' ? 'kin'
+        : row.agent === 'spark' ? 'cue' : row.agent === 'kin' && !/draft|write|script|pitch/i.test(row.prompt) ? 'cue' : 'spark';
       const consultation = await generate(helper, {...input, task: `Give a short specialist suggestion to ${row.agent} for this request. Limit your response to 100 words.`});
       trace.push({agent: helper, response: consultation});
       if (!one('SELECT id FROM users WHERE id=?', row.owner)) return;
@@ -87,7 +94,13 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
   }
 
   function start(user, body) {
-    if (!roles[body.agent]) fail(400, 'Choose Spark, Cue or Kin');
+    if (body.agent === 'auto' && typeof body.prompt === 'string') {
+      const prompt = body.prompt;
+      const partner = /\b(brand[s]?|influencers?|sponsor\w*|collab\w*|partnerships?|pitch|outreach|invit\w*|campaigns?|brief|partners?)\b|find creators?|ब्रांड|अभियान/i;
+      const coaching = /\b(why|feedback|teach|learn|improve|review|explain|performance|analytics|audit|coach|critique|analy[sz]e|kaise)\b|सीख|सुधार/i;
+      body.agent = coaching.test(prompt) ? 'cue' : partner.test(prompt) ? 'kin' : 'spark';
+    }
+    if (!Object.hasOwn(roles,body.agent)) fail(400, 'Choose Spark, Cue or Kin');
     if (typeof body.prompt !== 'string' || !body.prompt.trim() || body.prompt.length > 4000) fail(400, 'Write a message of up to 4,000 characters');
     if (typeof body.request_key !== 'string' || !/^[a-zA-Z0-9-]{8,100}$/.test(body.request_key)) fail(400, 'Invalid request key');
     const existing = one('SELECT * FROM agent_runs WHERE owner=? AND request_key=?',user.id,body.request_key);
@@ -104,11 +117,11 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
     const selected = context(user.id,refs);
     if (JSON.stringify(selected).length > 45000) fail(400, 'Choose fewer records for this conversation');
     const preferences = one('SELECT content FROM agent_preferences WHERE owner=?',user.id)?.content || '';
-    const recent = history(user.id,body.agent).filter(r => r.state==='completed' && JSON.stringify(r.context_refs)===JSON.stringify(refs)).slice(-3).map(r=>({question:r.prompt,answer:r.response.slice(0,3000)}));
-    const candidates = body.agent==='kin' ? all('SELECT u.id,p.name,p.category,p.city,p.language,p.bio FROM users u JOIN profiles p ON p.user_id=u.id WHERE p.is_public=1 AND u.role!=? LIMIT 40',user.role) : [];
+    const recent = timeline(user.id).filter(r => r.state==='completed' && JSON.stringify(r.context_refs)===JSON.stringify(refs)).slice(-3).map(r=>({agent:r.agent,question:r.prompt,answer:r.response.slice(0,3000)}));
+    const candidates = (body.agent==='kin'||/creator match|sponsor|outreach|partnership|collab|invit|influencer/i.test(body.prompt)) ? all('SELECT u.id,p.name,p.category,p.city,p.language,p.bio FROM users u JOIN profiles p ON p.user_id=u.id WHERE p.is_public=1 AND u.role!=? LIMIT 40',user.role) : [];
     const row = {id:randomUUID(),owner:user.id,agent:body.agent,request_key:body.request_key,prompt:body.prompt.trim(),context_refs:JSON.stringify(refs),state:'running',created_at:timestamp()};
     execute('INSERT INTO agent_runs(id,owner,agent,request_key,prompt,context_refs,state,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)',row.id,row.owner,row.agent,row.request_key,row.prompt,row.context_refs,row.state,row.created_at,row.created_at);
-    void finish(row,{request:row.prompt,preferences,selected,candidates,recent_conversation:recent});
+    void finish(row,{request:row.prompt,user_role:user.role,preferences,selected,candidates,recent_conversation:recent});
     return parseRun(one('SELECT * FROM agent_runs WHERE id=?',row.id));
   }
 
@@ -124,5 +137,5 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
     for (const row of all("SELECT id FROM agent_runs WHERE owner=? AND state='running'",owner)) active.get(row.id)?.abort();
   }
   function exportRuns(owner) { return all('SELECT * FROM agent_runs WHERE owner=? ORDER BY created_at', owner).map(parseRun); }
-  return {history, records, start, preferences, stop, exportRuns, available: Boolean(model)};
+  return {history, timeline, records, start, preferences, stop, exportRuns, available: Boolean(model)};
 }

@@ -1,11 +1,12 @@
-# The Algorythm behind Loopy
+# Loopy dashboard flow
 
-Spark, Kin and Cue are product roles, not connected autonomous LLM agents in this local preview.
+Creators and brands start on Overview. They can write a goal, adapt a suggested prompt, open recent work or act on an outstanding invitation, agreement or review.
 
-- Spark uses the creator topic, audience and language to support editable ideas, hooks, scripts and captions through the existing local editorial workflow.
-- Kin supports opt-in profile discovery, applications, invitations and explicit agreement acceptance. It never contacts anyone automatically.
-- Cue organizes manually supplied observations and experiments, preserving missing values and distribution context. The creator chooses the next hypothesis.
+- **Creator** — Outline a week of posts, write a Reel or pitch a partner. Choose Start a project on a reply, edit the script and save it. Log an experiment and use its observations to plan the next post.
+- **Brand** — Draft a campaign, identify matching creators or review results. Choose Draft campaign on a reply, set the budget and deadline, review the brief and save. Manage terms, guidance, submissions and approvals in Campaigns.
 
-The conceptual loop is brief → Spark draft → Kin collaboration → Cue observation → next brief. Each handoff is user initiated. Private drafts do not become shared campaign content without an explicit submission. No automatic publishing, payments or external AI requests are added.
+## Conversation
 
-Future model integration should use separate role instructions and structured outputs, permission-scoped context, provenance for recommendations and explicit confirmation for external actions. Do not represent that integration as available until implemented.
+Auto routes each request by keywords. The user can pick Spark, Cue or Kin on the left and return to Auto in the chat header. One specialist consults a second specialist before answering. The reply shows both the lead and the consultation. Each submitted request keeps its own context while the user switches.
+
+The timeline belongs to the signed-in account. The model receives the current request, role, saved preferences, selected records and up to three recent completed exchanges with matching attachments. Partnership tasks can also use opted-in directory profiles. A user reviews and sends outreach or submits content explicitly.

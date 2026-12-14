@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom';
 import {createApp} from '../src/app.js';
 const pause=()=>new Promise(r=>setTimeout(r,20));
 async function until(check){for(let i=0;i<200;i++){if(check())return;await pause();}throw new Error('Chat did not reach expected state');}
-test('character switching preserves drafts and saves a reply in the original chat',async t=>{
+test('shared chat keeps the original specialist’s reply visible while switching',async t=>{
  const {server,db}=createApp({model:async()=>{await new Promise(r=>setTimeout(r,80));return 'A hook you can edit.';}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
  t.after(async()=>{await new Promise(r=>server.close(r));db.close();});
@@ -27,7 +27,14 @@ test('character switching preserves drafts and saves a reply in the original cha
  doc.querySelector('[data-agent="cue"]').click();await until(()=>doc.querySelector('.agent-panel.cue'));
  assert.equal(doc.querySelector('#agent-message').value,'');
  await until(()=>db.prepare("SELECT state FROM agent_runs WHERE agent='spark'").get()?.state==='completed');
- doc.querySelector('[data-agent="spark"]').click();await until(()=>doc.querySelector('.agent-answer')?.textContent==='A hook you can edit.');
+ await until(()=>doc.querySelector('.agent-answer')?.textContent==='A hook you can edit.');
+ assert.equal(doc.querySelector('.reply-name').textContent,'Spark');
+ assert.ok(doc.querySelector('.agent-panel.cue'));
+ const next=doc.querySelector('#agent-message');
+ next.value='A follow-up';next.dispatchEvent(new w.Event('input',{bubbles:true}));
+ doc.querySelector('[data-agent="spark"]').click();
+ assert.equal(doc.querySelector('#agent-message').value,'A follow-up');
+ await until(()=>doc.querySelector('.agent-answer')?.textContent==='A hook you can edit.');
  assert.ok(!doc.querySelector('.agent-portrait.working'));
  assert.ok(doc.querySelector('.consultation').textContent.includes('Cue'));
  doc.querySelector('[data-agent="spark"]').dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}));

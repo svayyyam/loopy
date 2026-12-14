@@ -4,7 +4,11 @@
 
 Run `npm start` with Node 24+. The local `.env` connects the agent chats to Ollama at `127.0.0.1:11434`, using the installed `gemma3:1b` model. Start Ollama before sending a message. AI_URL, AI_MODEL and AI_API_KEY can select another compatible chat-completions service. The model key stays on the server.
 
-Spark, Cue and Kin now have separate persisted chats and selected-record context. Users explicitly save reusable preferences. Each run makes one bounded consultation with another agent, and continues when the user switches chats. Failed or interrupted runs expose a retry action. A server restart marks unfinished runs as interrupted. The default development limit is 60 runs per account per day.
+From Overview, type a goal or pick a starter. Auto uses prompt keywords to select Spark for drafting, Cue for coaching or Kin for campaigns and partnerships. The left buttons override routing. All three share one saved timeline. The latest 80 turns appear in chat. Up to three completed turns with the same selected records supply follow-up context. Switching specialists keeps the current draft and attachments.
+
+Creators can turn a reply into an editable project script and brands can use it to prepare a campaign brief. Review the fields and save to continue. Overview shows recent work and flags pending invitations, terms, submissions and revisions.
+
+Users explicitly save reusable preferences. Each run makes one bounded consultation with another agent, and continues when the user switches specialists. Failed or interrupted runs expose a retry action. A server restart marks unfinished runs as interrupted. The default development limit is 60 runs per account per day.
 
 The left-side metallic character buttons peek out at an angle. Clicking reveals the character upright beside its chat. Double-clicking expands the chat, with a separate expand/restore control available. Characters blink and rock while working. Reduced-motion settings disable animation.
 

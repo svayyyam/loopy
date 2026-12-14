@@ -92,6 +92,7 @@ export function createApp({database=':memory:',secure=false,model=null,invitedEm
 
  if(path==='/api/agents'&&req.method==='GET')return send(200,{available:agents.available,records:agents.records(uid),preferences:agents.preferences(uid)});
  if(path==='/api/agents/preferences'&&req.method==='PUT')return send(200,agents.preferences(uid,body.content));
+ if(path==='/api/agents/runs'&&req.method==='GET')return send(200,agents.timeline(uid));
  if(path==='/api/agents/runs'&&req.method==='POST')return send(202,agents.start(u,body));
  const agentHistory=path.match(/^\/api\/agents\/(spark|cue|kin)\/runs$/);
  if(agentHistory&&req.method==='GET')return send(200,agents.history(uid,agentHistory[1]));
@@ -114,7 +115,7 @@ export function createApp({database=':memory:',secure=false,model=null,invitedEm
  const q=new URL(req.url,'http://localhost').searchParams;let rows=all('SELECT u.id,u.role,p.name,p.language,p.category,p.city,p.bio FROM users u JOIN profiles p ON p.user_id=u.id WHERE p.is_public=1 AND u.id!=?',uid);for(const key of ['role','language','category','city'])if(q.get(key))rows=rows.filter(r=>r[key].toLowerCase().includes(q.get(key).toLowerCase()));return send(200,rows);
  }
  if(path==='/api/projects'&&req.method==='GET')return send(200,all('SELECT * FROM projects WHERE owner=? ORDER BY updated_at DESC',uid));
- if(path==='/api/projects'&&req.method==='POST'){role('creator');const t=now();return send(201,insert('projects',{id:id(),owner:uid,title:str(body,'title',150),topic:str(body,'topic',300),language:choice(body,'language',languages),script:'',caption:'',hook:'',created_at:t,updated_at:t}));}
+ if(path==='/api/projects'&&req.method==='POST'){role('creator');const t=now();return send(201,insert('projects',{id:id(),owner:uid,title:str(body,'title',150),topic:str(body,'topic',300),language:choice(body,'language',languages),script:body.script===undefined?'':str(body,'script',15000,false),caption:'',hook:'',created_at:t,updated_at:t}));}
  const pm=path.match(/^\/api\/projects\/([^/]+)(?:\/(workflow|experiments))?$/);
  if(pm){const p=ownedProject(pm[1],uid);
  if(!pm[2]&&req.method==='PUT'){update('projects',{title:str(body,'title',150),topic:str(body,'topic',300),language:choice(body,'language',languages),script:str(body,'script',15000,false),caption:str(body,'caption',5000,false),hook:str(body,'hook',500,false),updated_at:now()},'id',p.id);return send(200,one('SELECT * FROM projects WHERE id=?',p.id));}

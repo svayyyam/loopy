@@ -77,3 +77,35 @@ test('invited registration and agreement guidance respect the acceptance boundar
   assert.equal((await creator(`/agreements/${agreement.id}/guidance`)).value.content,'Full checklist');
   assert.equal((await creator(`/agreements/${agreement.id}/guidance`,'PUT',{content:'Change'})).status,403);
 });
+
+test('Loopy routes goals, shares follow-ups across specialists and scopes them to the selected records', async t => {
+  const calls = [];
+  const {register} = await fixture(t, {model: async ({input}) => {
+    calls.push(input);
+    return 'A usable response';
+  }});
+  const {c} = await register('shared-chat');
+  const other = await register('different-owner');
+  const project = (await c('/projects','POST',{
+    title:'Pantry',topic:'Local recipes',language:'English',script:'A usable response'
+  })).value;
+  assert.equal(project.script, 'A usable response');
+  const refs = [{kind:'project',id:project.id}];
+  async function ask(prompt, agent, context, expected) {
+    const result = await c('/agents/runs','POST',{
+      agent,prompt,context_refs:context,request_key:'shared-chat-'+calls.length
+    });
+    assert.equal(result.status,202);
+    assert.equal(result.value.agent,expected);
+    assert.equal((await completed(c,expected)).state,'completed');
+    return calls.at(-1);
+  }
+  await ask('Draft a short Reel','auto',refs,'spark');
+  const followUp = await ask('Review the opening','auto',refs,'cue');
+  assert.equal(followUp.recent_conversation[0].agent,'spark');
+  const next = await ask('Write a brand pitch','auto',[],'kin');
+  assert.deepEqual(next.recent_conversation,[]);
+  await ask('Review the campaign','spark',[],'spark');
+  assert.deepEqual((await c('/agents/runs')).value.map(r=>r.agent),['spark','cue','kin','spark']);
+  assert.deepEqual((await other.c('/agents/runs')).value,[]);
+});
