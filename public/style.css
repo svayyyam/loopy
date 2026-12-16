@@ -219,7 +219,16 @@ details[open] .guide-plus { transform: rotate(45deg); }
 .face h3,.sheet h3{font-size:48px;letter-spacing:-.055em;margin:6px 0}
 .face p{margin:0 0 14px;font-size:15px}
 .flip{margin-top:auto;background:transparent;text-decoration:underline;text-underline-offset:5px;color:inherit}
-.reverse{background:var(--lilac);padding:36px 24px 18px;justify-content:center}
+.reverse{
+ padding:36px 24px 18px;
+ justify-content:center;
+ color:var(--ink);
+ border-color:#95899f;
+ background:
+  linear-gradient(135deg,#fff9ff24,transparent 42%,#fff9ff29),
+  linear-gradient(125deg,#a395b0,#cdc1d7 15%,#f1e9f6 23%,#c3b6cf 34%,#ad9fb9 48%,#cfc3d9 63%,#efe7f5 73%,#c2b5ce 83%,#a395b0);
+ box-shadow:inset 1px 2px 2px #ffffffb3,inset -1px -2px 3px #38274440,0 14px 24px #11101320;
+}
 .reverse blockquote{font:24px/1.2 Georgia;margin:22px 0}
 .reverse .flip{margin-top:14px}
 .notebook{position:relative;isolation:isolate;overflow:hidden;background:var(--slate)}
