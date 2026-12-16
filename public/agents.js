@@ -1,8 +1,8 @@
 const agents = {
   spark: {
     name:'Spark', role:'Create and improve your content', greeting:'What are you working on?',
-    placeholder:'Draft a Reel, ask for feedback, or plan your next experiment…',
-    starters:{create:'Help me draft a hook, script and caption for ',coach:'Give me feedback and suggest one thing to try next.'}
+    placeholder:'Plan shots, describe your takes or ask for caption ideas…',
+    starters:{shoot:'Build a timed shot list with lighting and sound cues for ',edit:'Suggest cuts, effects and timed subtitles for these takes: ',create:'Help me draft a hook, script and caption for ',coach:'Give me feedback and suggest one thing to try next.'}
   },
   kin: {
     name:'Kin', role:'Plan campaigns and find collaborators', greeting:'What are you planning?',
@@ -49,7 +49,7 @@ async function api(path, method='GET', data) {
 }
 
 function character(agent, large=false) {
-  return '<span class="agent-character '+agent+' '+(large?'large':'')+'" aria-hidden="true"><img src="/assets/'+agent+'.jpeg" alt=""><span class="agent-eyelid eye-left"></span><span class="agent-eyelid eye-right"></span></span>';
+  return '<span class="agent-character '+agent+' '+(large?'large':'')+'" aria-hidden="true"><img src="/assets/'+agent+'.jpeg" alt=""></span>';
 }
 
 function working() { return timeline.some(run=>run.state==='running'); }
@@ -89,7 +89,7 @@ function panel(agent) {
     <div id="agent-history" class="agent-history" role="log" aria-label="${a.name} conversation"></div>
     <p id="agent-error" class="agent-error" role="alert"></p>
     <form id="agent-compose">
-      ${a.starters?'<div class="agent-starters" aria-label="Suggested prompts"><button type="button" data-starter="create">Create</button><button type="button" data-starter="coach">Coach</button></div>':''}
+      ${a.starters?'<div class="agent-starters" aria-label="Suggested prompts"><button type="button" data-starter="create">Create</button><button type="button" data-starter="shoot">Shoot</button><button type="button" data-starter="edit">Edit</button><button type="button" data-starter="coach">Coach</button></div>':''}
       ${replyTo?`<div class="agent-replying"><span>Continuing a previous turn</span><button type="button" data-clear-reply>Clear</button></div>`:''}
       <label class="sr-only" for="agent-message">Message ${a.name}</label><textarea id="agent-message" name="message" maxlength="4000" required placeholder="${escape(a.placeholder)}">${escape(draft)}</textarea>
       <div><span id="agent-state"></span><button type="submit">Send</button></div>

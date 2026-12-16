@@ -98,3 +98,13 @@ test('planned experiments can be published by owner; shared analytics stays with
  await c.request('/account','DELETE',{confirmation:'DELETE MY ACCOUNT',password:'a strong test password'});
  assert.equal((await b.request(`/agreements/${a.id}`)).status,404);assert.equal((await b.request(`/campaigns/${camp.id}/report`)).value.creators,0);
 });
+
+test('agent scenes and their original portraits are served locally',async t=>{
+ const {base}=await fixture(t);
+ for(const path of ['/stage.js','/sculpture.js','/vendor/three.js','/assets/spark.jpeg','/assets/kin.jpeg']){
+  const response=await fetch(base+path);
+  assert.equal(response.status,200,path);
+  assert.equal(response.headers.get('content-type'),path.endsWith('.js')?'text/javascript':'image/jpeg');
+  assert.ok((await response.arrayBuffer()).byteLength);
+ }
+});

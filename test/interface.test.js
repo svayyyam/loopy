@@ -25,3 +25,28 @@ test('real DOM interface: register, profile, draft, feedback, publish experiment
  click('metric-experiment');await until(()=>doc.querySelector('[data-form="metric"]'));submit('metric',{platform:'Instagram',surface:'Reel',name:'Views',unit:'views',definition:'Seven-day views',source:'Creator screenshot',value:'100',sample_size:'100',observed_at:'2026-12-02T12:00',post_age_hours:'168',distribution:'organic',evidence_state:'participant-reported'});await until(()=>doc.querySelector('table'));assert.ok(doc.querySelector('table').textContent.includes('Seven-day views'));assert.equal(db.prepare('SELECT count(*) AS n FROM metrics').get().n,1);
  await nav('market');assert.ok(doc.querySelector('#profiles').textContent.includes('No profiles match yet'));
 });
+
+test('creator dashboard groups accepted fees by currency and distinguishes missing results from zero',async t=>{
+ const dom=new JSDOM(readFileSync('public/index.html','utf8'),{url:'http://localhost/',runScripts:'outside-only'});
+ t.after(()=>dom.window.close());
+ const w=dom.window;
+ const deal={creator_accepted:1,brand_accepted:1,fee:100,currency:'INR',payment_status:'paid',deadline:'2026-12-19',campaign_title:'First cut',approval_status:'pending'};
+ const metric={platform:'Reels',name:'Views',unit:'views',observed_at:'2026-12-01',distribution:'organic'};
+ const data={
+   me:{user:{role:'creator',name:'Test'}},
+   agreements:[deal,{...deal,payment_status:'invoiced',fee:125},{...deal,payment_status:'unpaid',fee:50},
+     {...deal,payment_status:'disputed',fee:20,currency:'USD',latest_submission:{delivery_url:'https://example.test'}},
+     {...deal,brand_accepted:0,fee:999}],
+   metrics:[{...metric,value:0},{...metric,name:'Saves',value:null}]
+ };
+ w.fetch=async path=>({ok:true,json:async()=>data[path.slice(5)]||[]});
+ await w.eval(`(async()=>{${readFileSync('public/app.js','utf8')}\n})()`);
+ await until(()=>w.document.querySelector('.creator-overview'));
+ const text=w.document.querySelector('.creator-overview').textContent.replace(/\s+/g,' ');
+ assert.match(text,/Marked paidINR 100\.00/);
+ assert.match(text,/OutstandingINR 175\.00/);
+ assert.match(text,/DisputedUSD 20\.00/);
+ assert.match(text,/To deliver · 3/);
+ assert.match(text,/Views · 0 views/);
+ assert.match(text,/Saves · Missing/);
+});
