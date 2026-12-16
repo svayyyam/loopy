@@ -201,6 +201,19 @@ details[open] .guide-plus { transform: rotate(45deg); }
 .turn{display:grid;transform-style:preserve-3d;transition:transform .65s cubic-bezier(.2,.75,.25,1)}
 .turned .turn,.reverse{transform:rotateY(180deg)}
 .face{grid-area:1/1;position:relative;backface-visibility:hidden;flex-direction:column;padding:18px 18px 24px;background:var(--paper);box-shadow:0 14px 24px #11101320;border:1px solid var(--slate);border-radius:18px}
+/* Lighten the brushed silver so the type stays legible across the reflection. */
+.face:not(.reverse){
+ color:var(--ink);
+ border-color:#a9aaac;
+ background:
+  linear-gradient(#ffffff70,#ffffff94),
+  url('/assets/brushed-silver.png') center / 100% 100% no-repeat #dedede;
+ box-shadow:inset 1px 2px 2px #ffffffcf,inset -1px -2px 3px #33333338,0 14px 24px #16161624;
+}
+.face:not(.reverse) agent-stage button{
+ background:radial-gradient(ellipse at 50% 72%,#fafafa,#e6e6e6 62%,#c8c8c8);
+ box-shadow:inset 0 2px 5px #22222232,0 1px 1px #ffffffce,0 -1px 1px #66666685;
+}
 .face img{height:260px;border-radius:10px;object-position:center 48%;margin-bottom:18px}
 
 .face h3,.sheet h3{font-size:48px;letter-spacing:-.055em;margin:6px 0}

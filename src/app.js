@@ -63,6 +63,7 @@ export function createApp({database=':memory:',secure=false,model=null,invitedEm
  const path=new URL(req.url,'http://localhost').pathname;
  if(!path.startsWith('/api/')){if(req.method!=='GET')fail(405,'Method not allowed');const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/agents.js':'agents.js','/agents.css':'agents.css',
  '/stage.js':'stage.js','/sculpture.js':'sculpture.js','/vendor/three.js':'vendor/three.js',
+ '/assets/brushed-silver.png':'assets/brushed-silver.png',
  '/assets/camera.jpg':'assets/camera.jpg','/assets/brass.jpg':'assets/brass.jpg','/assets/desk.jpg':'assets/desk.jpg',
  '/assets/loopy-creator-story.png':'assets/loopy-creator-story.png',
  '/assets/spark.jpeg':'assets/spark.jpeg','/assets/kin.jpeg':'assets/kin.jpeg','/assets/cue.jpeg':'assets/cue.jpeg',
