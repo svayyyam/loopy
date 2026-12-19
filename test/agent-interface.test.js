@@ -84,7 +84,8 @@ test('creator continues Cue in Spark and reviews draft fields before saving',asy
  assert.equal(form.elements.namedItem('caption').value,'A new caption');
  assert.equal(db.prepare('SELECT script FROM projects').get().script,'Saved script');
  submit(form);
- await until(()=>db.prepare('SELECT script FROM projects').get().script==='Show the result.');
+ await until(()=>!form.isConnected && find('[data-form="project-save"]'));
+ assert.equal(db.prepare('SELECT script FROM projects').get().script,'Show the result.');
 });
 
 test('brand reviews Kin’s invitation in Campaigns before sending',async t=>{
@@ -108,3 +109,56 @@ test('brand reviews Kin’s invitation in Campaigns before sending',async t=>{
  await until(()=>find('#profiles'));
  assert.equal(db.prepare('SELECT recipient FROM interests').get().recipient,'public-creator');
 });
+
+test('creator switches agents without losing a draft and reviews a Kin pitch before sending',async t=>{
+ const {db,find,ask,w}=await fixture(t,'creator',async()=>JSON.stringify({
+  reply:'Review before sending',draft:{invitation:'My idea for tea',recipient:'tea'}
+ }));
+ db.prepare("INSERT INTO users(id,email,password,role,created_at) VALUES('tea','tea@example.test','unused','brand',?)").run(new Date().toISOString());
+ db.prepare("INSERT INTO profiles(user_id,name,language,category,is_public) VALUES('tea','Tea','English','Food',1)").run();
+ find('[data-agent="spark"]').click();
+ find('#agent-message').value='My script';
+ find('#agent-message').dispatchEvent(new w.Event('input',{bubbles:true}));
+ find('[data-switch="kin"]').click();
+ assert.equal(find('#agent-message').value,'');
+ assert.ok(find('[data-tool="opportunities"]'));
+ find('[data-switch="spark"]').click();
+ assert.equal(find('#agent-message').value,'My script');
+ find('[data-switch="kin"]').click();
+ ask('Help me pitch');
+ (await until(()=>find('[data-handoff="invitation"]'))).click();
+ const form=await until(()=>find('[data-form="kin-invitation"]'));
+ assert.equal(form.elements.namedItem('recipient').value,'tea');
+ assert.equal(form.elements.namedItem('message').value,'My idea for tea');
+ assert.equal(db.prepare('SELECT COUNT(*) AS n FROM interests').get().n,0);
+});
+
+for (const role of ['creator','brand']) {
+ test(`${role} can expand either chat, restore a draft and return home with Loopy`,async t=>{
+  const {find,w}=await fixture(t,role,async()=>JSON.stringify({reply:'OK'}));
+  find('.nav[data-id="profile"]').click();
+  await until(()=>find('#content.ready'));
+  for (const agent of ['spark','kin']) {
+   const button=find(`[data-agent="${agent}"]`);
+   button.click();
+   assert.ok(find(`#agent-panel.${agent}:not(.expanded)`));
+   const message=find('#agent-message');
+   message.value='Unsent '+agent;
+   message.dispatchEvent(new w.Event('input',{bubbles:true}));
+   find('.agent-context details').open=true;
+   button.click();
+   button.dispatchEvent(new w.MouseEvent('dblclick',{bubbles:true}));
+   assert.ok(find(`#agent-panel.${agent}.expanded`));
+   assert.equal(find('#app').inert,true);
+   message.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+   assert.equal(find('#app').inert,false);
+   assert.equal(find('#agent-message'),message);
+   assert.equal(message.value,'Unsent '+agent);
+   assert.ok(find('.agent-context details[open]'));
+  }
+  find('.logo img').click();
+  await until(()=>find('[data-form="agent-open"]'));
+  assert.ok(find('.nav[data-id="home"][aria-current="page"]'));
+  assert.equal(find('#agent-panel'),null);
+ });
+}

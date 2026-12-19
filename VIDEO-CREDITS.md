@@ -1,0 +1,44 @@
+# Homepage film strip
+
+The neighboring frames in `public/assets/creator-strip.mp4` are six-second excerpts from the following clips, listed in display order. Each source page identifies its clip under the [Mixkit Stock Video Free License](https://mixkit.co/license/#videoFree). The strip combines cropped, color-graded, silent footage at 24 fps. Its first frame supplies the still poster for reduced motion.
+
+- https://mixkit.co/free-stock-video/girl-recording-a-influencer-sitting-at-a-desk-34485/
+- https://mixkit.co/free-stock-video/a-young-woman-using-skincare-cream-product-on-her-face-50422/
+- https://mixkit.co/free-stock-video/girl-recording-a-video-on-a-background-of-cereal-boxes-42316/
+- https://mixkit.co/free-stock-video/people-recording-a-podcast-in-a-studio-2948/
+- https://mixkit.co/free-stock-video/behind-the-scenes-of-a-man-doing-a-commercial-44062/
+- https://mixkit.co/free-stock-video/a-young-smiling-woman-filming-a-video-by-the-lake-49647/
+- https://mixkit.co/free-stock-video/cursor-working-on-a-video-editing-software-close-up-shot-50605/
+- https://mixkit.co/free-stock-video/model-in-gold-makeup-in-a-photoshoot-34424/
+- https://mixkit.co/free-stock-video/female-photographer-taking-product-photos-on-a-set-44119/
+- https://mixkit.co/free-stock-video/fashion-model-with-sunglasses-and-a-flower-43178/
+- https://mixkit.co/free-stock-video/recording-a-blog-girl-walking-down-the-street-34468/
+- https://mixkit.co/free-stock-video/young-man-making-a-video-of-a-watch-44056/
+- https://mixkit.co/free-stock-video/a-young-woman-playfuly-poses-to-the-mobile-camera-eating-51252/
+- https://mixkit.co/free-stock-video/a-mature-black-woman-smiling-and-laughing-with-joy-in-52196/
+- https://mixkit.co/free-stock-video/fashion-model-on-a-pink-background-41663/
+- https://mixkit.co/free-stock-video/boy-editing-a-video-on-a-computer-44071/
+- https://mixkit.co/free-stock-video/young-redhed-woman-wearing-red-sunglases-poses-in-a-china-50488/
+- https://mixkit.co/free-stock-video/photoshoot-of-a-girl-posing-in-the-desert-34409/
+- https://mixkit.co/free-stock-video/man-in-a-photo-studio-holding-food-3251/
+- https://mixkit.co/free-stock-video/close-shot-of-an-audio-console-44047/
+- https://mixkit.co/free-stock-video/vlogger-recording-in-sign-language-4550/
+- https://mixkit.co/free-stock-video/photographing-a-delicious-dessert-4838/
+- https://mixkit.co/free-stock-video/two-girls-take-a-selfie-having-fun-and-dancing-in-42313/
+- https://mixkit.co/free-stock-video/recording-a-video-podcast-44050/
+- https://mixkit.co/free-stock-video/model-and-photographer-look-at-photos-from-a-photoshoot-50628/
+- https://mixkit.co/free-stock-video/man-and-woman-enjoying-a-natural-scenery-41564/
+- https://mixkit.co/free-stock-video/placing-many-makeup-brushes-on-a-table-39910/
+- https://mixkit.co/free-stock-video/behind-the-scenes-of-a-speaker-talking-on-camera-34486/
+- https://mixkit.co/free-stock-video/a-trendy-couple-posing-in-the-club-for-a-social-50492/
+- https://mixkit.co/free-stock-video/improvised-photoshoot-between-friends-in-a-coffee-shop-41847/
+- https://mixkit.co/free-stock-video/a-photographers-perspective-during-a-model-photoshoot-41626/
+- https://mixkit.co/free-stock-video/youtuber-editing-a-video-41273/
+- https://mixkit.co/free-stock-video/portrait-of-an-influencer-talking-to-the-camera-42323/
+- https://mixkit.co/free-stock-video/a-couple-of-young-aestethic-girls-at-the-japanese-restaurant-51239/
+- https://mixkit.co/free-stock-video/close-shot-on-a-dslr-camera-44076/
+- https://mixkit.co/free-stock-video/person-on-social-media-while-serving-coffee-4919/
+- https://mixkit.co/free-stock-video/young-man-recording-with-a-camera-on-a-set-44069/
+- https://mixkit.co/free-stock-video/young-photographer-setting-up-his-camera-outdoors-34408/
+- https://mixkit.co/free-stock-video/promotion-for-social-networks-with-a-smiling-girl-42283/
+- https://mixkit.co/free-stock-video/three-women-in-their-thirties-talking-on-a-podcast-52181/

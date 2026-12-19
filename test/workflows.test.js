@@ -108,3 +108,20 @@ test('agent scenes and their original portraits are served locally',async t=>{
   assert.ok((await response.arrayBuffer()).byteLength);
  }
 });
+
+test('homepage videos support inline playback and partial requests',async t=>{
+ const {base}=await fixture(t);
+ for(const name of ['creator-film','creator-strip']){
+  const url=base+'/assets/'+name;
+  const poster=await fetch(url+'.jpg');
+  assert.equal(poster.headers.get('content-type'),'image/jpeg');
+  await poster.arrayBuffer();
+  const probe=await fetch(url+'.mp4',{headers:{Range:'bytes=0-1'}});
+  assert.equal(probe.status,206);
+  assert.equal(probe.headers.get('content-type'),'video/mp4');
+  assert.match(probe.headers.get('content-range'),/^bytes 0-1\/\d+$/);
+  assert.equal((await probe.arrayBuffer()).byteLength,2);
+  const bad=await fetch(url+'.mp4',{headers:{Range:'bytes=999999999-'}});
+  assert.equal(bad.status,416);
+ }
+});

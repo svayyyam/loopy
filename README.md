@@ -10,7 +10,9 @@ Each account has its own timeline. Open earlier messages to find past work, and 
 
 Open generated drafts in the project or campaign editor to review the fields before saving. Brands preview and send invitations explicitly. Campaign guidance is shared only after both parties accept the agreement. Both account roles can use Discover and manage their collaborations in the workspace.
 
-One model call handles each request. Failed or interrupted runs expose a retry action, and a restart marks unfinished runs as interrupted. The default development limit is 60 runs per account per day. Click the dock character to open chat or double-click to expand it. Reduced-motion settings disable animation.
+Open Spark or Kin → **Loops** to save a reusable task, run it now, schedule it daily or weekly, or respond to a project save or new campaign. See [how Loops work](AGENT-CONCEPT.md#loops-for-spark-and-kin). Keep the server running for automatic replies.
+
+Regular chat uses one model call. Loops can use two calls including an editorial check. Failed or interrupted runs expose a retry action, and a restart marks unfinished runs as interrupted. The default development limit is 60 runs per account per day. Click the dock character to open chat or double-click to expand it. Reduced-motion settings disable animation.
 
 `npm test` covers role routing, Cue continuations, selected-context access, duplicate requests, timeouts, reviewed draft handoffs, invitation sending and chat expansion.
 
@@ -22,7 +24,7 @@ A runnable creator studio, two-way marketplace and brand campaign workspace. Bui
 
 ## Run
 
-Requires **Node.js 24+** (uses built-in `node:sqlite`). No runtime packages, service accounts, build step or credentials are required.
+Requires **Node.js 24+** (uses built-in `node:sqlite`). Run `npm ci` to install dependencies. No service accounts or build step are required.
 
 ```sh
 cp .env.example .env
@@ -32,6 +34,35 @@ node --env-file=.env src/server.js
 Open http://127.0.0.1:3000. Create an account (password at least 12 characters). The database is created and the SQL migration applied automatically. The application contains no seeded accounts, customers or outcomes. Create a creator account and a brand account in separate browser profiles to try collaboration.
 
 `npm start` also works with the defaults. `npm run dev` watches server code. Node currently labels its SQLite module experimental. In this restricted build environment Node required `OPENSSL_CONF=/dev/null` before commands because the system OpenSSL config was unreadable; that is an environment workaround, not a normal setup requirement.
+
+## Local Spark Reel demo
+
+Use Node 24+, `npm ci`, and FFmpeg with ffprobe, libx264 and AAC on PATH. The canvas package draws the test labels and caption. Run `npm start`, sign in as a creator at http://127.0.0.1:3000 and open Spark → Make a Reel. This flow works offline without Ollama.
+
+- Use the three generated test cards with tones, or replace them with MP4 clips (H.264 + AAC, 0.5–30 seconds, up to 2,073,600 pixels and 12 MiB each).
+- Make first cut takes the opening 3 seconds or less from each clip in order and center-crops to 540 × 960. The caption is editable sample text, up to 36 printable ASCII characters excluding angle brackets.
+- Play the preview, edit the caption, save, and approve v2. Save another edit to try v3. Export approved v2 and download MP4 and SRT. The project dropdown reopens prior Reels. Approval here only affects your Reel.
+- The single Node service stores source clips and rendered revisions in private SQLite rows. Export references the approved render directly. Account deletion cascades to the media. For local testing use trusted clips and allow disk space for each revision.
+
+Run `node --test test/reels.test.js` for the HTTP and restart checks and `node scripts/reel-smoke.mjs` with Google Chrome installed for playback, download and probe checks. Both use isolated accounts. The browser test writes to ignored `artifacts/reel/`.
+
+### Director Diff
+
+On an existing Neutral draft, enter “Make it warmer and keep my opening line.” in Ask Spark, then choose Preview edit. Switch between A and B and play the first three seconds. Warm affects the entire picture, including the opening. It copies the audio and keeps the caption and cut timings. Keep original dismisses the preview. Apply saves the proposed MP4 as a new draft. Undo Warm restores the parent as another draft. Approval remains separate.
+
+Run `node scripts/reel-smoke.mjs --director` to include the two-tab conflict, failure recovery, A/B playback, decoded audio and approved file hash checks. The script uses an isolated in-memory database.
+
+### Packing edit in Spark
+
+With Ollama running locally and the smaller model installed, run `SPARK_MODEL=gemma3:1b npm start`. Spark's optional planner uses only loopback Ollama with a 90-second limit. The chat model and credentials are separate. Leaving SPARK_MODEL unset preserves the original Warm-only action. The other supported local model is `qwen2.5-coder:7b`.
+
+Open Spark → Make a Reel → New Reel → Make packing demo. The three illustrated clips and synthetic line are local fixtures. Regenerate them on macOS with `node scripts/packing-fixtures.mjs`. The planner receives timeline data, caption, locks and authored observations tied to exact fixture bytes. Other uploads have no inferred shot descriptions. Neither footage nor frame samples are sent to a cloud provider.
+
+Choose Preview edit with the prefilled request. Compare A and B using Play first 3 seconds. In Refine, enter “Keep my original first shot, just make the captions bigger.” and choose Revise preview. Apply creates a draft and Undo edit restores the parent in another revision. The original caption stays on screen for the entire cut, including after speech ends. Only the opening picture is replaced, so the source shot also appears in its original closing slot.
+
+- `node scripts/packing-smoke.mjs --interactive` runs the same app on http://127.0.0.1:3013 with temporary accounts and scripted, labeled offline responses for the two demo phrases. This mode does not run AI.
+- `node scripts/packing-smoke.mjs` exercises the browser flow offline and writes the comparison files, scripted decisions and revision evidence in `artifacts/packing-offline/`.
+- `node --test test/edit-plan.test.js` covers invalid results, unavailable evidence, stale and out-of-order results, replay and privacy. The optional `--live` flag on the packing smoke script uses SPARK_MODEL (default gemma3:1b) with Ollama and local test data only.
 
 ## Try all three phases
 
@@ -75,7 +106,7 @@ The brief suggested Next.js/TypeScript, Supabase/Postgres and LangGraph. The ori
 
 ## API outline
 
-All private endpoints require the HttpOnly session cookie. Mutations require JSON and the `X-CSRF-Token` returned by sign-in or `/api/me`. Identifiers are opaque server-generated IDs.
+All private endpoints require the HttpOnly session cookie. Mutations use JSON (MP4 bytes for Reel uploads) and the `X-CSRF-Token` returned by sign-in or `/api/me`. Identifiers are opaque server-generated IDs.
 
 | Area | Endpoints |
 | --- | --- |
@@ -107,7 +138,7 @@ Metrics are imported one structured observation at a time, with platform, surfac
 | Capability | Actual status |
 | --- | --- |
 | Local sign-in / persistence | Implemented and tested |
-| LLM / LangGraph / tracing | Not connected; local templates only |
+| LLM / LangGraph / tracing | Configurable chat model and SQLite Loops worker. No LangGraph or external tracing. |
 | Social analytics / posting | Manual creator-provided data and links only; no scraping or auto-publishing |
 | Payments | Manually recorded status and evidence notes; no processing or verification |
 | Hosting | Not deployed |

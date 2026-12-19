@@ -1,10 +1,33 @@
-import { agentForRole, createAgents } from './agents.js';
+import {createLoops} from './loops.js';
+import {createReels} from './reels.js';
+import { agentForRole, createAgents, opportunities } from './agents.js';
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
-import { readFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync, createReadStream, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+// Safari probes MP4s with a short byte range before starting inline playback.
+function serveFilm(req,res,file){
+ const size=statSync(file).size;
+ const headers={'Content-Type':'video/mp4','Accept-Ranges':'bytes','Cache-Control':'public, max-age=3600'};
+ const range=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+ let start=0,end=size-1;
+ if(range && (range[1]||range[2])){
+  start=range[1]?Number(range[1]):Math.max(0,size-Number(range[2]));
+  if(range[1]&&range[2])end=Math.min(end,Number(range[2]));
+  if(start>end){
+   res.writeHead(416,{'Content-Range':'bytes */'+size});
+   return res.end();
+  }
+  headers['Content-Range']=`bytes ${start}-${end}/${size}`;
+ }
+ res.writeHead(headers['Content-Range']?206:200,{...headers,'Content-Length':end-start+1});
+ const stream=createReadStream(file,{start,end});
+ res.on('close',()=>stream.destroy());
+ stream.on('error',()=>res.destroy()).pipe(res);
+}
+
 const root=fileURLToPath(new URL('../',import.meta.url));
 const now=()=>new Date().toISOString(), id=()=>randomUUID();
 const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
@@ -22,12 +45,12 @@ function editorial(topic,language,hook){
  const scores=[{criterion:'Clarity',score:words>=3&&words<=18?4:2,reason:words>=3&&words<=18?'Concise enough to say aloud; verify meaning with your audience.':'Try one clear sentence of roughly 3–18 words.'},{criterion:'Specificity',score:/\p{N}/u.test(hook)?4:2,reason:/\p{N}/u.test(hook)?'A concrete number gives a testable promise; verify the claim.':'Add an honest detail, ingredient, place or visible outcome.'},{criterion:'Audience relevance',score:3,reason:'Requires creator judgment: who needs this and why today?'}];
  return {label:'Local editorial template · not AI or a virality prediction',ideas:templates[language],suggested_script:`[0–3s] ${templates[language][0]}\n[3–15s] Show one step using your own footage and verified facts.\n[15–25s] Demonstrate the result.\n[Close] Ask your audience what they would try.`,suggested_caption:templates[language][1],feedback:scores,limitation:'Language templates are starting points. Review wording and factual claims in your own voice.'};
 }
-export function createApp({database=':memory:',secure=false,model=null,invitedEmails=null,runTimeoutMs=120000,dailyLimit=60}={}){
+export function createApp({database=':memory:',secure=false,directorModel=null,model=null,invitedEmails=null,runTimeoutMs=120000,dailyLimit=60}={}){
  if(database!==':memory:')mkdirSync(dirname(resolve(database)),{recursive:true});
  const db=new DatabaseSync(database);db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;');db.exec(readFileSync(resolve(root,'migrations/001_initial.sql'),'utf8'));
 
  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY)');
- for(const migration of ['002_agents','003_agent_continuations']){
+ for(const migration of ['002_agents','003_agent_continuations','004_campaign_listings','005_reels','006_director','007_edit_plan','008_loops']){
    db.exec('BEGIN');
    try {
      if(!db.prepare('SELECT name FROM schema_migrations WHERE name=?').get(migration)){
@@ -42,6 +65,8 @@ export function createApp({database=':memory:',secure=false,model=null,invitedEm
  function insert(table,o){const keys=Object.keys(o);run(`INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(()=>'?').join(',')})`,...Object.values(o));return o;}
  function update(table,o,key,value){const keys=Object.keys(o);run(`UPDATE ${table} SET ${keys.map(k=>`${k}=?`).join(',')} WHERE ${key}=?`,...Object.values(o),value);}
  function transaction(fn){db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}
+ const loops=createLoops({agents,one,all,run,transaction,fail,str});
+ const reels=createReels({directorModel,one,all,run,transaction,id,now,fail,str});
  function userView(uid){return one('SELECT u.id,u.email,u.role,p.* FROM users u JOIN profiles p ON p.user_id=u.id WHERE u.id=?',uid);}
  function ownedProject(pid,uid){const p=one('SELECT * FROM projects WHERE id=? AND owner=?',pid,uid);if(!p)fail(404,'Project not found');return p;}
  function campaign(cid,uid){const c=one('SELECT * FROM campaigns WHERE id=?',cid);if(!c||c.brand!==uid)fail(404,'Campaign not found');return c;}
@@ -61,7 +86,7 @@ export function createApp({database=':memory:',secure=false,model=null,invitedEm
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
  try{
  const path=new URL(req.url,'http://localhost').pathname;
- if(!path.startsWith('/api/')){if(req.method!=='GET')fail(405,'Method not allowed');const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/agents.js':'agents.js','/agents.css':'agents.css',
+ if(!path.startsWith('/api/')){if(req.method!=='GET')fail(405,'Method not allowed');const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/agents.js':'agents.js','/loops.js':'loops.js','/agents.css':'agents.css',
  '/stage.js':'stage.js','/sculpture.js':'sculpture.js','/vendor/three.js':'vendor/three.js',
  '/assets/brushed-silver.png':'assets/brushed-silver.png',
  '/assets/camera.jpg':'assets/camera.jpg','/assets/brass.jpg':'assets/brass.jpg','/assets/desk.jpg':'assets/desk.jpg',
@@ -70,14 +95,21 @@ export function createApp({database=':memory:',secure=false,model=null,invitedEm
  '/assets/loopy-wordmark.png':'assets/loopy-wordmark.png',
  '/assets/loopy-symbol.png':'assets/loopy-symbol.png',
  '/assets/loopy-icon.png':'assets/loopy-icon.png',
+ '/assets/creator-strip.mp4':'assets/creator-strip.mp4','/assets/creator-strip.jpg':'assets/creator-strip.jpg',
  '/assets/creator-film.mp4':'assets/creator-film.mp4',
  '/assets/creator-film.jpg':'assets/creator-film.jpg',
- '/assets/loopy-team.webp':'assets/loopy-team.webp', '/assets/creator-studio.jpg':'assets/creator-studio.jpg'};if(!files[path])fail(404,'Not found');res.writeHead(200,{'Content-Type':path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.webp')?'image/webp':path.endsWith('.png')?'image/png':(/\.jpe?g$/.test(path))?'image/jpeg':path.endsWith('.mp4')?'video/mp4':'text/html; charset=utf-8'});return res.end(readFileSync(resolve(root,'public',files[path])));}
+ '/assets/loopy-team.webp':'assets/loopy-team.webp', '/assets/creator-studio.jpg':'assets/creator-studio.jpg'};if(!files[path])fail(404,'Not found');
+ const file=resolve(root,'public',files[path]);
+ if(path.endsWith('.mp4'))return serveFilm(req,res,file);
+ res.writeHead(200,{'Content-Type':path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':path.endsWith('.webp')?'image/webp':path.endsWith('.png')?'image/png':(/\.jpe?g$/.test(path))?'image/jpeg':'text/html; charset=utf-8'});return res.end(readFileSync(file));}
  let body={};
  if(!['GET','HEAD'].includes(req.method)){
  if(req.headers.origin&&req.headers.origin!==`${secure?'https':'http'}://${req.headers.host}`)fail(403,'Cross-origin request rejected');
+ if(path==='/api/reels/assets'&&req.method==='POST'){
+   if(!req.headers['content-type']?.startsWith('video/mp4'))fail(415,'Choose an MP4 clip');
+ }else{
  if(!req.headers['content-type']?.startsWith('application/json'))fail(415,'Use application/json');
- let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>100000)fail(413,'Request too large');}try{body=JSON.parse(raw||'{}');}catch{fail(400,'Invalid JSON');}if(!body||Array.isArray(body)||typeof body!=='object')fail(400,'Expected object');
+ let raw='';for await(const chunk of req){raw+=chunk;if(Buffer.byteLength(raw)>100000)fail(413,'Request too large');}try{body=JSON.parse(raw||'{}');}catch{fail(400,'Invalid JSON');}if(!body||Array.isArray(body)||typeof body!=='object')fail(400,'Expected object');}
  }
  if(path==='/api/health'&&req.method==='GET')return send(200,{status:'ok',mode:'local',integrations:{ai:agents.available?'configured':'unconfigured',social:'manual',payments:'status tracking only',hosting:'not deployed'}});
  if(['/api/register','/api/login'].includes(path)&&req.method==='POST'){
@@ -94,9 +126,21 @@ export function createApp({database=':memory:',secure=false,model=null,invitedEm
  const session=token?one('SELECT * FROM sessions WHERE token=? AND expires>?',createHash('sha256').update(token).digest('hex'),Date.now()):null;if(!session)fail(401,'Sign in to continue');const uid=session.user_id,u=userView(uid);
  if(req.method!=='GET'&&req.headers['x-csrf-token']!==session.csrf)fail(403,'Invalid request token');
  const role=r=>{if(u.role!==r)fail(403,`${r} account required`);};
+ if(path==='/api/reels'||path.startsWith('/api/reels/')){role('creator');return await reels({req,res,send,path,uid,body});}
  if(path==='/api/me'&&req.method==='GET')return send(200,{user:u,csrf:session.csrf});
 
  if(path==='/api/agents'&&req.method==='GET')return send(200,{agent:agentForRole(u.role),available:agents.available,records:agents.records(uid),preferences:agents.preferences(uid)});
+ if(path==='/api/agents/loops'){
+   if(req.method==='GET')return send(200,loops.list(uid));
+   if(req.method==='POST')return send(201,loops.save(u,body));
+ }
+ const loop=path.match(/^\/api\/agents\/loops\/([^/]+)(?:\/(run))?$/);
+ if(loop){
+   if(loop[2] && req.method==='POST')return send(202,loops.runNow(u,loop[1],body));
+   if(!loop[2] && req.method==='PUT')return send(200,loops.save(u,body,loop[1]));
+   if(!loop[2] && req.method==='PATCH')return send(200,loops.pause(uid,loop[1],body.paused));
+   if(!loop[2] && req.method==='DELETE')return send(200,loops.remove(uid,loop[1]));
+ }
  if(path==='/api/agents/preferences'&&req.method==='PUT')return send(200,agents.preferences(uid,body.content));
  if(path==='/api/agents/runs'&&req.method==='GET'){
    const before=new URL(req.url,'http://localhost').searchParams.get('before');
@@ -144,6 +188,20 @@ export function createApp({database=':memory:',secure=false,model=null,invitedEm
  return send(201,insert('interests',{id:id(),sender:uid,recipient,kind:u.role==='creator'?'application':'invitation',message:str(body,'message',2000),status:'pending',created_at:now()}));
  }
  const im=path.match(/^\/api\/interests\/([^/]+)$/);if(im&&req.method==='PUT'){const i=one('SELECT * FROM interests WHERE id=? AND recipient=?',im[1],uid);if(!i)fail(404,'Interest not found');if(i.status!=='pending'&&i.status!==body.status)fail(409,'This invitation has already been answered');update('interests',{status:choice(body,'status',['accepted','declined'])},'id',i.id);return send(200,{ok:true});}
+ if(path==='/api/opportunities'&&req.method==='GET'){
+   role('creator');
+   return send(200,opportunities(db,uid));
+ }
+ const listing=path.match(/^\/api\/campaigns\/([^/]+)\/listing$/);
+ if(listing&&req.method==='PUT'){
+   role('brand');
+   const c=campaign(listing[1],uid);
+   const summary=str(body,'listing',600,false);
+   if(summary&&!u.is_public)fail(409,'Make your brand profile public before listing a campaign.');
+   if(summary&&c.deadline.slice(0,10)<now().slice(0,10))fail(400,'The campaign deadline has passed.');
+   update('campaigns',{listing:summary},'id',c.id);
+   return send(200,{ok:true});
+ }
  if(path==='/api/campaigns'&&req.method==='GET')return send(200,u.role==='brand'?all('SELECT * FROM campaigns WHERE brand=? ORDER BY created_at DESC',uid):all("SELECT DISTINCT c.id,c.title,c.deadline,CASE WHEN a.brand_accepted=1 AND a.creator_accepted=1 THEN c.brief ELSE 'Full guidance becomes available after both parties accept.' END AS brief,CASE WHEN a.brand_accepted=1 AND a.creator_accepted=1 THEN c.goal ELSE '' END AS goal FROM campaigns c JOIN agreements a ON a.campaign_id=c.id WHERE a.creator=?",uid));
  if(path==='/api/campaigns'&&req.method==='POST'){role('brand');return send(201,insert('campaigns',{id:id(),brand:uid,title:str(body,'title',150),brief:str(body,'brief',10000),goal:str(body,'goal',2000),deadline:date(body,'deadline'),budget:num(body,'budget'),created_at:now()}));}
  if(path==='/api/agreements'&&req.method==='GET'){const rows=all('SELECT a.*,c.brand,c.title AS campaign_title FROM agreements a JOIN campaigns c ON c.id=a.campaign_id WHERE a.creator=? OR c.brand=? ORDER BY a.created_at DESC',uid,uid);return send(200,rows.map(agreementView));}
@@ -184,12 +242,14 @@ export function createApp({database=':memory:',secure=false,model=null,invitedEm
  return send(200,{campaign:c,creators:aa.length,accepted:aa.filter(a=>a.creator_accepted&&a.brand_accepted).length,approved_latest:aa.filter(a=>a.approval_status==='approved').length,delivered:aa.filter(a=>a.latest_submission?.delivery_url).length,fees:aa.reduce((o,a)=>(o[a.currency]=(o[a.currency]||0)+a.fee,o),{}),payment_statuses:aa.map(a=>({agreement:a.id,status:a.payment_status,note:a.payment_note})),metrics,missing_observations:metrics.filter(m=>m.value===null).length,recommendations:[metrics.length?'Review observations separately by platform, surface, age and paid/organic status before selecting the next test.':'Import creator-provided observations before judging performance.',aa.some(a=>a.approval_status==='changes_requested')?'Resolve requested edits before delivery.':'Confirm rights and disclosure before manual publication.', 'Choose one change for the next campaign. Attributed orders are not evidence of causal lift.'],caution:'Manual records only; no payment verification, causal lift estimate, or automatic posting.'});
  }
  if(path==='/api/export'&&req.method==='GET'){
- insert('privacy_requests',{id:id(),owner:uid,kind:'export',status:'completed',created_at:now()});return send(200,{exported_at:now(),agent_preferences:agents.preferences(uid),agent_conversations:agents.exportRuns(uid),profile:u,projects:all('SELECT * FROM projects WHERE owner=?',uid),workflows:all('SELECT * FROM workflow_runs WHERE owner=?',uid),experiments:all('SELECT * FROM experiments WHERE owner=?',uid),metrics:all('SELECT * FROM metrics WHERE owner=?',uid),interests:all('SELECT * FROM interests WHERE sender=? OR recipient=?',uid,uid),campaigns:all('SELECT * FROM campaigns WHERE brand=?',uid),agreements:all('SELECT a.*,c.brand FROM agreements a JOIN campaigns c ON c.id=a.campaign_id WHERE a.creator=? OR c.brand=?',uid,uid).map(agreementView),privacy_requests:all('SELECT * FROM privacy_requests WHERE owner=?',uid)});
+ insert('privacy_requests',{id:id(),owner:uid,kind:'export',status:'completed',created_at:now()});return send(200,{exported_at:now(),agent_preferences:agents.preferences(uid),agent_conversations:agents.exportRuns(uid),agent_loops:loops.list(uid),profile:u,projects:all('SELECT * FROM projects WHERE owner=?',uid),workflows:all('SELECT * FROM workflow_runs WHERE owner=?',uid),experiments:all('SELECT * FROM experiments WHERE owner=?',uid),metrics:all('SELECT * FROM metrics WHERE owner=?',uid),interests:all('SELECT * FROM interests WHERE sender=? OR recipient=?',uid,uid),campaigns:all('SELECT * FROM campaigns WHERE brand=?',uid),agreements:all('SELECT a.*,c.brand FROM agreements a JOIN campaigns c ON c.id=a.campaign_id WHERE a.creator=? OR c.brand=?',uid,uid).map(agreementView),privacy_requests:all('SELECT * FROM privacy_requests WHERE owner=?',uid)});
  }
  if(path==='/api/account'&&req.method==='DELETE'){
  if(str(body,'confirmation',100)!=='DELETE MY ACCOUNT')fail(400,'Type DELETE MY ACCOUNT');if(!passwordMatches(str(body,'password',256),one('SELECT password FROM users WHERE id=?',uid).password))fail(403,'Incorrect password');agents.stop(uid);transaction(()=>run('DELETE FROM users WHERE id=?',uid));res.setHeader('Set-Cookie','loopy_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{deleted:true});
  }
  fail(404,'Endpoint not found');
  }catch(e){if(!e.status)console.error(e);send(e.status||500,{error:e.status?e.message:'Unexpected server error'});}
- });return {server,db};
+ });
+ // Single-process worker. Keep tests and embedded apps deterministic unless started.
+ return {server,db,loops};
 }

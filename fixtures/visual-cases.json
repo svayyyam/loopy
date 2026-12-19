@@ -1,0 +1,7 @@
+[
+  {"id":"bottle-A","request":"Open with proof that the red bottle goes inside the bag.","clips":["stone","rose"],"expected":"rose"},
+  {"id":"bottle-B","request":"Show the bottle being packed, right from the opening.","clips":["rose","stone"],"expected":"rose"},
+  {"id":"wallet","request":"Start by showing my yellow wallet going into the tote.","clips":["mint","night"],"expected":"night"},
+  {"id":"no-proof","request":"Show the bottle going inside the bag.","clips":["stone","mint"],"expected":null},
+  {"id":"wrong-item","request":"Open with proof the wallet goes inside.","clips":["rose","mint"],"expected":null}
+]

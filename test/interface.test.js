@@ -50,3 +50,55 @@ test('creator dashboard groups accepted fees by currency and distinguishes missi
  assert.match(text,/Views · 0 views/);
  assert.match(text,/Saves · Missing/);
 });
+
+test('brand dashboard filters calendar days, navigates months and opens the right agreement',async t=>{
+ const dom=new JSDOM(readFileSync('public/index.html','utf8'),{url:'http://localhost/',runScripts:'outside-only'});
+ t.after(()=>dom.window.close());
+ const w=dom.window;
+ w.scrollTo=()=>{};
+ const now=new Date();
+ const date=(offset,d)=>new Date(Date.UTC(now.getFullYear(),now.getMonth()+offset,d)).toISOString();
+ const deal={id:'first',creator_accepted:1,brand_accepted:1,currency:'INR',fee:500,
+   payment_status:'paid',deadline:date(0,5),campaign_title:'New collection',
+   approval_status:'pending',latest_submission:{content:'Draft',delivery_url:''},reviews:[],versions:[]};
+ const data={
+  me:{user:{role:'brand',name:'Studio'}},
+  campaigns:[{title:'Next brief',id:'campaign',deadline:date(1,3)}],
+  agreements:[deal,{...deal,id:'second',campaign_title:'Launch',deadline:date(0,8),brand_accepted:0}],
+  'agreements/first':deal
+ };
+ w.fetch=async path=>({ok:true,json:async()=>data[path.slice(5)]||[]});
+ await w.eval(`(async()=>{${readFileSync('public/app.js','utf8')}\n})()`);
+ const find=s=>w.document.querySelector(s);
+ await until(()=>find('.brand-overview'));
+ assert.match(find('.iris').textContent,/To review · 1/);
+ assert.equal(find('.pay-ring').getAttribute('aria-label'),'100% marked paid');
+ assert.equal(find('.agenda').children.length,2);
+ find('[data-month="1"]').click();
+ assert.equal(find('.agenda button').dataset.action,'report');
+ assert.match(find('.agenda').textContent,/Next brief/);
+ find('[data-month="-1"]').click();
+ find('[data-day="'+date(0,5).slice(0,10)+'"]').click();
+ assert.equal(find('.agenda').children.length,1);
+ assert.match(find('.agenda').textContent,/Review submission/);
+ find('[data-all-days]').click();
+ assert.equal(find('.agenda').children.length,2);
+ find('.agenda button').click();
+ await until(()=>find('.hero h1'));
+ assert.equal(find('.hero h1').textContent,'New collection');
+});
+
+test('dashboard charts only comparable observations and links to the latest experiment',async t=>{
+ const dom=new JSDOM(readFileSync('public/index.html','utf8'),{url:'http://localhost/',runScripts:'outside-only'});
+ t.after(()=>dom.window.close());
+ const w=dom.window;
+ const metric={experiment_id:'test',name:'Save rate',value:.2,unit:'ratio',distribution:'organic',platform:'Reels',observed_at:'2026-12-01',evidence_state:'observed'};
+ const data={me:{user:{role:'creator',name:'Mira'}},metrics:[metric,{...metric,value:.1},{...metric,value:0},
+   {...metric,value:null},{...metric,experiment_id:'other'},{...metric,distribution:'paid'},{...metric,evidence_state:'estimated'}]};
+ w.fetch=async path=>({ok:true,json:async()=>data[path.slice(5)]||[]});
+ await w.eval(`(async()=>{${readFileSync('public/app.js','utf8')}\n})()`);
+ await until(()=>w.document.querySelector('.creator-overview'));
+ assert.equal(w.document.querySelectorAll('.history-bars rect').length,3);
+ assert.equal(w.document.querySelector('.history-bars rect').getAttribute('height'),'0');
+ assert.equal(w.document.querySelector('[data-action="metric-experiment"]').dataset.id,'test');
+});
