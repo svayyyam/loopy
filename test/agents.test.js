@@ -258,3 +258,262 @@ test('Scheduled loops catch up once, obey local time, and preserve drafts on rev
   await completed(c,'kin');
   assert.equal((await c('/agents/runs')).value.length,2);
 });
+
+const writingSample={
+  coldOpen:'Catch that kachori before it takes a bath!',
+  contrarian:'Chutney travels solo. Crunch gets the window seat.',
+  confession:'My kachori has a restraining order against chutney.',
+  setup:'[Tilt chutney jar] See that puddle waiting to happen?',
+  demo:'[Seal jar] Chutney goes here, kachori stays there.',
+  payoff:'[Break kachori shell] Hear that? Order upheld.',
+  caption:'Kachori and chutney meet at lunch.',direction:'Mute the music for the crack.'
+};
+const sendSpark=(c,prompt,extra={})=>c('/agents/runs','POST',{agent:'spark',prompt,request_key:crypto.randomUUID(),...extra});
+async function sparkTurn(c,prompt,extra){
+  assert.equal((await sendSpark(c,prompt,extra)).status,202);
+  const run=await completed(c,'spark');
+  assert.equal(run.state,'completed',run.error);
+  return run;
+}
+test('Spark checks each opening, body, caption and rewrite against the new brief',async t=>{
+  let answer=writingSample;
+  const {register}=await fixture(t,{model:async()=>JSON.stringify(answer)});
+  const {c}=await register('relevance');
+  const request='Help me draft a hook, script and caption for kachori and chutney';
+  const good=await sparkTurn(c,request);
+  assert.equal(good.tool_result.mode,'proposal');
+  assert.equal(good.draft.hook,writingSample.coldOpen);
+  for(const patch of [{coldOpen:'My butter needs a vacation.'},{confession:'Stop scrolling for kachori.'},
+    {contrarian:writingSample.confession},{demo:'[Zoom] Melt butter in a pan.'},{caption:'Just add butter.'},
+    {caption:'Kachori got 50% more likes.'},{}]){
+    answer=Object.keys(patch).length?{...writingSample,...patch}:null;
+    const run=await sparkTurn(c,'/write kachori and chutney');
+    assert.equal(run.tool_result.mode,'fallback');
+    assert.doesNotMatch(JSON.stringify(run),/butter/i);
+    assert.match(run.draft.script,/kachori/);
+  }
+  answer={first:writingSample.coldOpen,second:'Melt butter with me.',why:'Texture'};
+  const duel=await sparkTurn(c,'/rewrite kachori and chutney');
+  assert.equal(duel.tool_result.mode,'fallback');
+  assert.equal(duel.tool_result.options.length,2);
+  assert.deepEqual(duel.draft,{});
+});
+
+test('Spark voice is scoped to this owner and request, including consent changes and forgetting in flight',async t=>{
+  const calls=[];
+  let hold=false;
+  const {register}=await fixture(t,{model:async call=>{
+    calls.push(call);
+    if(hold)return new Promise(()=>{});
+    return call.input.request.startsWith('/')?JSON.stringify(writingSample):'private conversation';
+  }});
+  const {c}=await register('voice-a'),other=await register('voice-b');
+  const profile={name:'A',city:'',bio:'',category:'Street food',language:'English',private_notes:'keep-out',analytics_consent:true};
+  await c('/profile','PUT',profile);
+  const style={spark_style:'Dry rhythm, never greet',edit_style:'punch'};
+  await c('/agents/style','PUT',style);
+  const project={topic:'Kachori',language:'English',hook:'The shell demands silence.',title:'Crunch'};
+  const p=(await c('/projects','POST',project)).value;
+  await other.c('/projects','POST',{...project,title:'foreign-example'});
+  const experiment={hypothesis:'Try sound first',change_tested:'Crunch first',platform:'Feed',surface:'Reel',distribution:'organic',voice_rating:5};
+  const exp=(await c('/projects/'+p.id+'/experiments','POST',experiment)).value;
+  const low=(await c('/projects','POST',{...project,title:'bad-example'})).value;
+  await c('/projects/'+low.id+'/experiments','POST',{...experiment,voice_rating:1});
+  const metric={experiment_id:exp.id,name:'saved plates',definition:'Saves',unit:'count',value:0,evidence_state:'observed',
+    surface:'Reel',distribution:'organic',platform:'Feed',post_age_hours:24,source:'private-source',missing_reason:'',attribution_window:'',observed_at:new Date().toISOString()};
+  const m=await c('/metrics','POST',metric);
+  assert.equal(m.status,201);
+  await c('/metrics','POST',{...metric,name:'estimate-only',evidence_state:'estimated'});
+  const request='/voice kachori and chutney';
+  const first=await sparkTurn(c,request);
+  const input=calls.at(-1).input;
+  assert.equal(input.style,style.spark_style);
+  assert.equal(input.voice.examples.length,1);
+  assert.equal(input.voice.examples[0].voice_rating,5);
+  assert.equal(input.voice.cadence.typicalWords,4);
+  assert.match(first.response,/saved plates/);
+  assert.doesNotMatch(JSON.stringify(input),/keep-out|bad-example|foreign-example|estimate-only|private-source/);
+  await sparkTurn(c,'Explain that',{reply_to:first.id});
+  assert.deepEqual(calls.at(-1).input.recent_conversation,[]);
+  await sparkTurn(c,'/write kachori and chutney');
+  assert.equal(calls.at(-1).input.voice.examples,undefined);
+  await sparkTurn(other.c,request);
+  assert.equal(calls.at(-1).input.style,'');
+  assert.doesNotMatch(JSON.stringify(calls.at(-1).input),/Crunch first|saved plates/);
+  await c('/agents/runs','POST',{agent:'kin',prompt:'Find a brand',request_key:crypto.randomUUID()});
+  await completed(c,'kin');
+  assert.equal(calls.at(-1).input.style,undefined);
+  assert.equal(calls.at(-1).input.voice,undefined);
+  hold=true;
+  await sendSpark(c,request);
+  await c('/profile','PUT',{...profile,analytics_consent:false});
+  assert.equal((await completed(c,'spark')).state,'failed');
+  assert.equal(calls.at(-1).signal.aborted,true);
+  assert.equal((await sendSpark(c,request,{context_refs:[{kind:'metric',id:m.value.id}]})).status,404);
+  hold=false;
+  const next=await sparkTurn(c,request);
+  assert.doesNotMatch(JSON.stringify([next,calls.at(-1).input]),/saved plates/);
+  assert.equal(calls.at(-1).input.style,style.spark_style);
+  const before=await sparkTurn(c,'Coach me');
+  hold=true;
+  await sendSpark(c,request);
+  await c('/agents/style','PUT',{spark_style:'',edit_style:'clean'});
+  const failed=await completed(c,'spark');
+  assert.equal(failed.state,'failed');
+  assert.equal(failed.tool_result,null);
+  hold=false;
+  await sparkTurn(c,'Continue',{reply_to:before.id});
+  assert.deepEqual(calls.at(-1).input.recent_conversation,[]);
+  assert.equal(calls.at(-1).input.style,'');
+  assert.equal((await c('/agents')).value.preferences.edit_style,'clean');
+});
+
+test('Cold starts without a model ask for missing topics and support both Hindi scripts',async t=>{
+  const {register}=await fixture(t);
+  const {c}=await register('offline');
+  assert.equal((await sparkTurn(c,'/voice')).tool_result.mode,'blocked');
+  const en=await sparkTurn(c,'/write Basil seedlings');
+  assert.match(en.draft.hook,/basil/i);
+  const hi=await sparkTurn(c,'कचौरी और चटनी के लिए हुक लिखो');
+  assert.match(hi.draft.script,/कचौरी और चटनी/);
+  assert.match(hi.draft.caption,/वोट/);
+  const roman=await sparkTurn(c,'/voice kachori aur chutney in Roman Hindi');
+  assert.match(roman.draft.hook,/ka |kisne/);
+  assert.doesNotMatch(roman.draft.script,/[\u0900-\u097f]/);
+  const p=(await c('/projects','POST',{title:'Garden',topic:'Basil seedlings',language:'English'})).value;
+  const attached=await sparkTurn(c,'/write',{context_refs:[{kind:'project',id:p.id}]});
+  assert.match(attached.draft.script,/Basil seedlings/);
+});
+
+test('Spark uses the saved voice before inferred rhythm and keeps the brief on a timeout',async t=>{
+  const {register}=await fixture(t,{runTimeoutMs:30,model:()=>new Promise(()=>{})});
+  const {c}=await register('timing');
+  const p=(await c('/projects','POST',{title:'Cuffs',topic:'Loose cuff',language:'English',hook:'Who hired this sleeve?'})).value;
+  const trial=await c('/projects/'+p.id+'/experiments','POST',{hypothesis:'Try a question',change_tested:'Opening',platform:'Feed',surface:'Reel',distribution:'organic',voice_rating:5});
+  assert.equal(trial.status,201);
+  const prompt='/voice Fix a loose cuff using a safety pin';
+  const inferred=await sparkTurn(c,prompt);
+  assert.match(inferred.draft.hook,/\?$/);
+  await c('/agents/style','PUT',{spark_style:'Dry, first person',edit_style:'clean'});
+  const saved=await sparkTurn(c,prompt);
+  assert.equal(saved.tool_result.mode,'fallback');
+  assert.equal(saved.draft.hook,'My safety pin just changed careers.');
+  assert.doesNotMatch(saved.draft.script,/sleeve/);
+  const food=await sparkTurn(c,'/write A crunchy tiffin. Pack chutney separately from the kachori in an old jam jar.');
+  assert.match(food.tool_result.options.join(' '),/kachori/);
+  assert.match(food.draft.script,/jam jar/);
+  const hi=await sparkTurn(c,'/voice कचौरी और चटनी को अलग डिब्बों में रखो');
+  assert.match(hi.draft.hook,/चटनी/);
+  assert.doesNotMatch(hi.tool_result.options.join(' '),/रखो/);
+  assert.match(hi.draft.script,/सीटें अलग/);
+});
+
+test('Spark accepts a grounded Hindi draft and rejects the same answers in the wrong language',async t=>{
+  const hindi={
+    coldOpen:'रुको, चटनी को अभी मत बुलाओ।',contrarian:'कचौरी और चटनी की सीटें अलग क्यों हैं?',
+    confession:'मैंने चटनी को अपना कमरा दे दिया।',setup:'[कचौरी दिखाएँ] अभी तो कड़क है।',
+    demo:'[चटनी बंद करें] दोनों अलग चलेंगे।',payoff:'[कचौरी तोड़ें] आवाज़ सुनी?',
+    caption:'चटनी से मुलाक़ात लंच पर।',direction:'पहले असली आवाज़ सुनाओ।'
+  };
+  let answer=hindi;
+  const {register}=await fixture(t,{model:async()=>JSON.stringify(answer)});
+  const {c}=await register('hindi');
+  const prompt='/write कचौरी और चटनी';
+  assert.equal((await sparkTurn(c,prompt)).tool_result.mode,'proposal');
+  answer={...hindi,direction:'Show the jar.'};
+  assert.equal((await sparkTurn(c,prompt)).tool_result.mode,'fallback');
+});
+
+test('A supplied relevant objection can be tested without making up a response or an outcome',async t=>{
+  const {register}=await fixture(t);
+  const {c}=await register('questions');
+  const prompt='/write Fix a loose cuff using a safety pin';
+  const question='Will the pin show through the cuff?';
+  const run=await sparkTurn(c,prompt+'\nObjection: '+question);
+  assert.ok(run.tool_result.options.includes(question));
+  assert.match(run.draft.script,/Replay/);
+  const unrelated=await sparkTurn(c,prompt+'\nComment: Can I melt butter?');
+  assert.doesNotMatch(JSON.stringify(unrelated.tool_result),/butter/);
+  assert.doesNotMatch(JSON.stringify(unrelated.draft),/butter/);
+});
+
+test('private campaign versions reject stale edits and refresh opted-in evidence',async t=>{
+ const {register,db}=await fixture(t);
+ const {c}=await register('desk','brand'),{c:other}=await register('otherdesk','brand'),{c:creator,user}=await register('talent');
+ const campaign=(await c('/campaigns','POST',{title:'Drop',goal:'Trials',brief:'Unboxing',deadline:'2030-08-20',budget:2500})).value;
+ const path='/campaigns/'+campaign.id+'/plan';
+ assert.equal((await creator(path)).status,403);
+ assert.equal((await other(path)).status,404);
+ db.prepare("UPDATE profiles SET category='Food',is_public=1 WHERE user_id=?").run(user.id);
+ const plan=(await c(path)).value;
+ assert.match(plan.calendar,/2030-08-06/);
+ assert.deepEqual(plan.matches,[]);
+ const edit={brief:'Food creator',calendar:'Launch Friday',version:0};
+ assert.equal((await c(path,'POST',edit)).status,201);
+ assert.equal((await c(path,'POST',edit)).status,409);
+ assert.equal((await c(path)).value.matches[0].name,'talent');
+ db.prepare("UPDATE profiles SET is_public=0 WHERE user_id=?").run(user.id);
+ assert.deepEqual((await c(path)).value.matches,[]);
+ assert.equal((await c('/campaigns')).value[0].brief,'Unboxing');
+ assert.equal((await c('/export')).value.campaign_plans.length,1);
+ assert.equal((await other('/export')).value.campaign_plans.length,0);
+});
+test('parallel chats isolate cancellation and ignore late provider replies',async t=>{
+ const hold=Promise.withResolvers();
+ const {register}=await fixture(t,{model:()=>hold.promise});
+ const {c}=await register('parallel'),{c:other}=await register('unrelated');
+ const start=agent=>c('/agents/runs','POST',{agent,request_key:'parallel-'+agent,prompt:'Hello'});
+ const spark=await start('spark');
+ assert.equal((await start('kin')).status,202);
+ const path='/agents/runs/'+spark.value.id+'/cancel';
+ assert.equal((await other(path,'POST',{})).status,404);
+ assert.equal((await c(path,'POST',{})).status,200);
+ hold.resolve('Late reply');
+ assert.equal((await completed(c,'kin')).state,'completed');
+ assert.equal((await completed(c,'spark')).error,'Cancelled by you.');
+});
+
+test('Kin offers bind one saved version and isolate private evidence, acceptance and Spark',async t=>{
+ const {register,db}=await fixture(t);
+ const {c}=await register('founder','brand'),other=(await register('other','brand')).c;
+ const {c:artist,user}=await register('artist'),wrong=(await register('wrong')).c;
+ const campaign=(await c('/campaigns','POST',{title:'Tea',goal:'Trials',budget:5000,deadline:'2030-08-20',brief:'Food'})).value;
+ const path='/campaigns/'+campaign.id+'/';
+ const input={product:'Tin',price:500,audience:'Delhi Food',claim:'Two lids',research:'secret quote'};
+ const opt=value=>db.prepare("UPDATE profiles SET category='Food',is_public=? WHERE user_id=?").run(value,user.id);
+ opt(1);
+ assert.equal((await c(path+'preview','POST',{input,version:0})).status,400);
+ input.evidence='Photo 1';
+ const tools=(await c(path+'preview','POST',{input,version:0})).value;
+ assert.match(tools[5].text,/10 units/);
+ const brief=tools[6].text;
+ const save={input,brief,version:0,calendar:tools[7].text};
+ assert.equal((await c(path+'plan','POST',save)).status,201);
+ const offer={version:1,creator:user.id,brief,fee:900,rights:'Internal only',message:'Review',confirm:true};
+ assert.equal((await other(path+'offer','POST',offer)).status,404);
+ assert.equal((await c(path+'offer','POST',{...offer,brief:'changed'})).status,409);
+ opt(0);
+ assert.equal((await c(path+'offer','POST',offer)).status,409);
+ opt(1);
+ const deal=(await c(path+'offer','POST',offer)).value;
+ assert.equal((await c(path+'offer','POST',offer)).status,409);
+ assert.equal((await c('/interests')).value.length,1);
+ await c(path+'plan','POST',{...save,version:1,brief:'Changed scope'});
+ assert.equal((await c(path+'offer','POST',offer)).status,409);
+ const a='/agreements/'+deal.id;
+ assert.equal((await wrong(a+'/accept','POST',{})).status,404);
+ assert.equal((await artist('/interests/'+deal.invitation,'PUT',{status:'accepted'})).status,409);
+ opt(0);
+ assert.equal((await artist(a+'/accept','POST',{})).status,409);
+ opt(1);
+ const accepted=(await artist(a+'/accept','POST',{})).value;
+ assert.equal(accepted.deliverables,brief);
+ assert.doesNotMatch(JSON.stringify(accepted),/secret quote/);
+ assert.equal((await c(a+'/guidance','PUT',{content:'new'})).status,409);
+ const ask=(client,agent,prompt,kind,id)=>client('/agents/runs','POST',{agent,prompt,request_key:crypto.randomUUID(),context_refs:[{kind,id}]});
+ const shots=await ask(artist,'spark','/shoot','agreement',deal.id);
+ assert.match(shots.value.response,/Two lids/);
+ assert.doesNotMatch(shots.value.response,/Changed scope/);
+ assert.match((await ask(c,'kin','/plan','campaign',campaign.id)).value.response,/Changed scope/);
+ assert.equal((await artist(a+'/submissions','POST',{base:'',reel_job:'foreign',content:'draft'})).status,409);
+});

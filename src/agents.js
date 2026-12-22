@@ -1,3 +1,6 @@
+import {toolFor,runTool,rankCreators,campaignDesk} from './studio-tools.js';
+import {creatorContext,parseRewrites,rewriteSchema,writingSchema,writingRules,parseWriting,
+  fallbackWriting,writingRequest,voiceRules,rewriteRules} from './spark-writing.js';
 import {randomUUID} from 'node:crypto';
 
 export function opportunities(db,creator){
@@ -86,7 +89,10 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
   execute("UPDATE agent_runs SET state='failed', error='The server restarted before this reply finished. Please retry.', updated_at=? WHERE state='running'", timestamp());
 
   function parseRun(row) {
-    return {...row, context_refs: JSON.parse(row.context_refs), consultations: JSON.parse(row.consultations), draft: JSON.parse(row.draft)};
+    const tool_result=JSON.parse(row.tool_result);
+    if(tool_result?.tool==='match'&&tool_result.matches)
+      tool_result.matches=tool_result.matches.filter(m=>one('SELECT user_id FROM profiles WHERE user_id=? AND is_public=1',m.id));
+    return {...row, tool_result, context_refs: JSON.parse(row.context_refs), consultations: JSON.parse(row.consultations), draft: JSON.parse(row.draft)};
   }
 
   function history(owner, agent) {
@@ -110,13 +116,13 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
     ];
   }
 
-  function context(owner, refs) {
+  function context(owner, refs, personal=false) {
     return refs.map(ref => {
       let record;
       if (ref.kind === 'project') record = one('SELECT title,topic,language,hook,script,caption FROM projects WHERE id=? AND owner=?',ref.id,owner);
-      if (ref.kind === 'campaign') record = one('SELECT title,brief,goal,deadline,budget FROM campaigns WHERE id=? AND brand=?',ref.id,owner);
+      if (ref.kind === 'campaign') record = one('SELECT title,COALESCE((SELECT brief FROM campaign_plans WHERE campaign_id=campaigns.id ORDER BY version DESC LIMIT 1),brief) AS brief,goal,deadline,budget FROM campaigns WHERE id=? AND brand=?',ref.id,owner);
       if (ref.kind === 'experiment') record = one('SELECT hypothesis,change_tested,platform,surface,distribution,published_at,post_url,voice_rating FROM experiments WHERE id=? AND owner=?',ref.id,owner);
-      if (ref.kind === 'metric') record = one('SELECT name,definition,value,unit,source,evidence_state,observed_at FROM metrics WHERE id=? AND owner=?',ref.id,owner);
+      if (ref.kind === 'metric' && (!personal || one('SELECT analytics_consent FROM profiles WHERE user_id=?',owner)?.analytics_consent)) record = one('SELECT name,definition,value,unit,source,evidence_state,observed_at FROM metrics WHERE id=? AND owner=?',ref.id,owner);
       if (ref.kind === 'agreement') {
         record = one('SELECT a.*,c.brand,c.title FROM agreements a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=? AND (a.creator=? OR c.brand=?)', ref.id, owner, owner);
         if (record && record.brand_accepted && record.creator_accepted) {
@@ -132,21 +138,46 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
   async function finish(row, input) {
     const controller = new AbortController();
     active.set(row.id, controller);
-    const timer = setTimeout(() => controller.abort(), runTimeoutMs);
+    const timer = setTimeout(() => controller.abort('timeout'), runTimeoutMs);
     try {
       const interrupted = new Promise((_, reject) => {
-        controller.signal.addEventListener('abort', () => reject(new Error('This reply was interrupted. Please retry.')), {once:true});
+        controller.signal.addEventListener('abort', () => reject(new Error(controller.signal.reason==='timeout'?'Reply timed out. Please retry.':'This reply was interrupted. Please retry.')), {once:true});
       });
-      const pending = Promise.resolve().then(() => model({
-        system:`${instructions[row.agent]} ${rules}`, input, schema:responseSchemas[row.agent], signal:controller.signal
-      }));
-      const response = await Promise.race([pending, interrupted]);
-      if (typeof response !== 'string' || !response.trim()) throw new Error('The agent returned an empty reply. Please retry.');
-      const {reply, draft} = parseReply(response,row.agent,input);
+      const writing=['write','voice'].includes(row.tool);
+      const rewriting=row.tool==='rewrite';
+      function checkMemory(){
+        if(!input.voice)return;
+        const selected=context(row.owner,input.selected.map(({id,kind})=>({id,kind})),true);
+        const voice=creatorContext(db,row.owner,row.prompt,row.tool==='voice',selected);
+        if(preferences(row.owner).style_version!==row.styleVersion ||
+           JSON.stringify([selected.map(x=>x.record),voice])!==JSON.stringify([input.selected.map(x=>x.record),input.voice]))
+          throw Error('Spark context changed. Retry with your current settings.');
+      }
+      let result;
+      if((writing||rewriting)&&(!model||!input.voice.focus.anchors.length)){
+        result=fallbackWriting(input,rewriting);
+      }else{
+        try{
+          const pending=Promise.resolve().then(()=>{
+            controller.signal.throwIfAborted();
+            return model({
+              system:writing?writingRules:rewriting?rewriteRules:
+              `${instructions[row.agent]} ${rules} ${input.voice?voiceRules:''} Lead with a concrete result. For scripts use a distinctive prop, visual tension, and a callback in the creator’s language. Do not claim actions completed.`,
+              input,schema:writing?writingSchema:rewriting?rewriteSchema:responseSchemas[row.agent],signal:controller.signal
+            });
+          });
+          const response=await Promise.race([pending,interrupted]);
+          if(typeof response!=='string'||!response.trim())throw Error('The agent returned an empty reply. Please retry.');
+          result=writing?parseWriting(response,input.voice):rewriting?parseRewrites(response,input.voice):parseReply(response,row.agent,input);
+        }catch(error){
+          if(!writing&&!rewriting)throw error;
+          result=fallbackWriting(input,rewriting);
+        }
+      }
+      const {reply,draft}=result;
       let review=null;
-      if (row.loop) {
-        execute("UPDATE agent_runs SET response=?,draft=? WHERE id=? AND state='running'",
-          reply,JSON.stringify(draft),row.id);
+      if (row.loop && model && !['blocked','fallback'].includes(result.mode)) {
+        checkMemory();
         // The reviewer can annotate the draft, never modify it or call a write tool.
         try {
           const note = await Promise.race([interrupted,model({
@@ -160,8 +191,14 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
         } catch { /* Keep a usable first pass even if the optional review times out. */ }
         review ||= 'The second check was unavailable. Review the draft yourself.';
       }
-      execute("UPDATE agent_runs SET state='completed',response=?,draft=?,review=?,updated_at=? WHERE id=? AND state='running'",
-        reply,JSON.stringify(draft),review,timestamp(),row.id);
+      checkMemory();
+      if(row.agent==='spark'&&preferences(row.owner).style_version!==row.styleVersion)throw Error('Style changed. Retry with your latest preferences.');
+      if(!input.voice)context(row.owner,input.selected.map(({id,kind})=>({id,kind})));
+      if(draft.recipient&&!one('SELECT 1 FROM profiles WHERE user_id=? AND is_public=1',draft.recipient)){
+        delete draft.recipient;delete draft.invitation;
+      }
+      execute("UPDATE agent_runs SET state='completed',response=?,draft=?,review=?,tool_result=?,updated_at=? WHERE id=? AND state='running'",
+        reply,JSON.stringify(draft),review,row.tool?JSON.stringify({tool:row.tool,options:result.options,source:result.source,mode:result.mode}):null,timestamp(),row.id);
     } catch (error) {
       if (one('SELECT id FROM agent_runs WHERE id=?',row.id)) {
         execute("UPDATE agent_runs SET state='failed',error=?,updated_at=? WHERE id=? AND state='running'",error.message?.slice(0,300) || 'Reply failed. Please retry.',timestamp(),row.id);
@@ -190,25 +227,45 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
           existing.context_refs !== serializedRefs || existing.reply_to !== replyTo) fail(409,'This request key was already used');
       return parseRun(existing);
     }
-    if (!model) fail(503, 'Connect an AI model in the server settings to start a live conversation.');
-    if (one("SELECT id FROM agent_runs WHERE owner=? AND state='running'",user.id)) fail(409, 'Your agent is still replying.');
+    const personal=agent==='spark'&&user.role==='creator';
+    const tool=toolFor(agent,user.role,body.prompt)||(personal&&writingRequest(body.prompt)?'write':null);
+    const local=tool&&!['rewrite','write','voice'].includes(tool);
+    if (!model&&!tool) fail(503, 'Connect an AI model in the server settings to start a live conversation.');
+    if (one("SELECT id FROM agent_runs WHERE owner=? AND agent=? AND state='running'",user.id,agent)) fail(409, 'Your agent is still replying.');
     const count = one('SELECT COUNT(*) AS n FROM agent_runs WHERE owner=? AND created_at>=?',user.id,new Date(Date.now()-86400000).toISOString()).n;
     if (count >= dailyLimit) fail(429, 'Your daily agent limit has been reached. Please try again tomorrow.');
-    const selected = context(user.id,refs);
+    const selected = context(user.id,refs,personal);
     if (JSON.stringify(selected).length > 45000) fail(400, 'Choose fewer records for this conversation');
-    const preferences = one('SELECT content FROM agent_preferences WHERE owner=?',user.id)?.content || '';
-    const recent = loop ? [] : recentConversation(user.id,agent,refs,parent);
-    const candidates = agent==='kin' && user.role==='creator' ? opportunities(db,user.id).slice(0,40).map(b=>({...b,listings:b.listings.slice(0,3)})) : agent === 'kin' ? all('SELECT u.id,p.name,p.category,p.city,p.language,p.bio FROM users u JOIN profiles p ON p.user_id=u.id WHERE p.is_public=1 AND u.role=? ORDER BY p.name,u.id LIMIT 40',user.role==='brand'?'creator':'brand') : [];
+    const prefs=preferences(user.id);
+    const voice=personal&&!local?creatorContext(db,user.id,body.prompt,tool==='voice',selected):null;
+    const recent = loop||tool ? [] : recentConversation(user.id,agent,refs,parent,prefs.style_version);
+    let candidates=[];
+    if(agent==='kin'&&tool!=='plan'){
+      candidates=user.role==='creator'?opportunities(db,user.id).slice(0,40).map(b=>({...b,listings:b.listings.slice(0,3)})):
+        rankCreators(all("SELECT u.id,p.name,p.category,p.city,p.language,p.bio FROM users u JOIN profiles p ON p.user_id=u.id WHERE p.is_public=1 AND u.role='creator' ORDER BY p.name,u.id"),body.prompt,selected);
+      if(!tool)candidates=candidates.slice(0,40);
+    }
+    const scope=selected.length===1&&selected[0].kind==='agreement'&&selected[0].record;
+    const output=scope?.invitation&&personal&&['write','shoot','rewrite','voice'].includes(tool)?
+      scope.creator_accepted&&scope.brand_accepted?
+        {mode:'verified',source:scope.title,reply:'Fixed brief v'+scope.plan_version+' · '+scope.deliverables+'\nRights · '+scope.rights,draft:{}}:
+        {mode:'blocked',reply:'Review and accept the terms first.',draft:{}}:
+      tool==='plan'?campaignDesk(db,user.id,selected.length===1&&selected[0].kind==='campaign'?selected[0].id:null):
+      local?runTool({tool,selected,candidates,role:user.role,owner:user.id,one}):null;
     const row = {id:randomUUID(),owner:user.id,agent,request_key:body.request_key,prompt:body.prompt.trim(),state:'running',created_at:timestamp()};
-    execute('INSERT INTO agent_runs(id,owner,agent,request_key,prompt,context_refs,state,created_at,updated_at,reply_to,loop_id,loop_name,trigger_kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-      row.id,row.owner,row.agent,row.request_key,row.prompt,serializedRefs,row.state,row.created_at,row.created_at,replyTo,loop?.id??null,loop?.name??null,loop?.trigger??null);
-    void finish({...row,loop},{...(loop?{today:row.created_at.slice(0,10)}:{}),request:row.prompt,user_role:user.role,preferences,selected,candidates,recent_conversation:recent});
+    execute('INSERT INTO agent_runs(id,owner,agent,request_key,prompt,context_refs,state,created_at,updated_at,reply_to,loop_id,loop_name,trigger_kind,style_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      row.id,row.owner,row.agent,row.request_key,row.prompt,serializedRefs,row.state,row.created_at,row.created_at,replyTo,loop?.id??null,loop?.name??null,loop?.trigger??null,prefs.style_version);
+    if(output){
+      const {reply,draft,...card}=output;
+      execute("UPDATE agent_runs SET state='completed',response=?,draft=?,tool_result=? WHERE id=?",
+        reply,JSON.stringify(draft),JSON.stringify({tool,...card}),row.id);
+    }else void finish({...row,loop,tool,styleVersion:prefs.style_version},{...(loop?{today:row.created_at.slice(0,10)}:{}),request:row.prompt,user_role:user.role,preferences:prefs.content,...(personal?{voice,style:prefs.spark_style}:{}),selected,candidates,recent_conversation:recent});
     return parseRun(one('SELECT rowid AS position, * FROM agent_runs WHERE id=?',row.id));
   }
 
-  function recentConversation(owner, agent, refs, parent) {
+  function recentConversation(owner, agent, refs, parent,version) {
     const selected = new Set(refs.map(ref => `${ref.kind}:${ref.id}`));
-    const allowed = row => ['spark','kin'].includes(currentAgent(row.agent)) &&
+    const allowed = row => currentAgent(row.agent)===agent && (agent!=='spark'||(row.style_version===version && row.tool_result?.tool!=='voice' && !/^\s*\/voice\b/i.test(row.prompt))) &&
       row.context_refs.every(ref => selected.has(`${ref.kind}:${ref.id}`));
     const recent = [];
     if (parent) {
@@ -232,14 +289,40 @@ export function createAgents({db, model, runTimeoutMs = 120000, dailyLimit = 60}
   function preferences(owner, content) {
     if (content !== undefined) {
       if (typeof content !== 'string' || content.length > 2000) fail(400, 'Preferences must be under 2,000 characters');
-      execute('INSERT INTO agent_preferences(owner,content) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET content=excluded.content',owner,content.trim());
+      execute('INSERT INTO agent_preferences(owner,content,style_version) VALUES(?,?,1) ON CONFLICT(owner) DO UPDATE SET content=excluded.content,style_version=style_version+1',owner,content.trim());
+      interruptSpark(owner);
     }
-    return {content:one('SELECT content FROM agent_preferences WHERE owner=?',owner)?.content || ''};
+    return one('SELECT * FROM agent_preferences WHERE owner=?',owner)||{content:'',spark_style:'',style_version:0,edit_style:'clean'};
+  }
+
+  function resetSparkContext(owner){
+    execute(`INSERT INTO agent_preferences(owner,style_version) VALUES(?,1)
+      ON CONFLICT(owner) DO UPDATE SET style_version=style_version+1`,owner);
+    interruptSpark(owner);
+  }
+  function interruptSpark(owner){
+    const run=one("SELECT id FROM agent_runs WHERE owner=? AND agent='spark' AND state='running'",owner);
+    if(run)active.get(run.id)?.abort();
+  }
+  function style(owner,{spark_style,edit_style}){
+    if(typeof spark_style!=='string'||spark_style.length>800||!['clean','editorial','punch'].includes(edit_style))fail(400,'Check your style settings.');
+    execute(`INSERT INTO agent_preferences(owner,spark_style,edit_style,style_version) VALUES(?,?,?,1)
+      ON CONFLICT(owner) DO UPDATE SET spark_style=excluded.spark_style,edit_style=excluded.edit_style,style_version=style_version+1`,owner,spark_style.trim(),edit_style);
+    interruptSpark(owner);
+    return preferences(owner);
   }
 
   function stop(owner) {
     for (const row of all("SELECT id FROM agent_runs WHERE owner=? AND state='running'",owner)) active.get(row.id)?.abort();
   }
   function exportRuns(owner) { return all('SELECT * FROM agent_runs WHERE owner=? ORDER BY created_at', owner).map(parseRun); }
-  return {history, timeline, records, context, start, preferences, stop, exportRuns, available: Boolean(model)};
+  function cancel(owner,id){
+    const row=one('SELECT state,loop_id FROM agent_runs WHERE owner=? AND id=?',owner,id);
+    if(!row)fail(404,'Reply not found');
+    if(row.loop_id||row.state!=='running')fail(409,'This reply cannot be stopped.');
+    execute("UPDATE agent_runs SET state='failed', error='Cancelled by you.',updated_at=? WHERE id=? AND owner=? AND state='running'",timestamp(),id,owner);
+    active.get(id)?.abort();
+    return {cancelled:true};
+  }
+  return {cancel, history, timeline, records, context, start, style, resetSparkContext, preferences, stop, exportRuns, available: Boolean(model)};
 }

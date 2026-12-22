@@ -570,8 +570,6 @@ agent-stage button:focus-visible{outline:3px solid var(--ink);outline-offset:3px
 .creator-desk .welcome{margin-bottom:18px}
 .creator-desk .welcome small{letter-spacing:.07em}
 .creator-desk .tiles{gap:12px}
-.creator-overview .blush canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
-.creator-overview .blush:has(canvas):after,.creator-overview .blush:has(canvas):before{display:none}
 .creator-overview .performance{gap:9px}
 .creator-overview .performance .result-name{font-size:clamp(27px,3.2vw,52px);line-height:1;letter-spacing:-.055em}
 .creator-overview .plot{height:128px}
@@ -597,22 +595,19 @@ agent-stage button:focus-visible{outline:3px solid var(--ink);outline-offset:3px
 .creator-overview .agenda b{font-size:34px;letter-spacing:-.06em}
 .creator-overview .dates button[aria-current]{background:#ff765b}
 .creator-overview .dates button[aria-pressed=true]{background:var(--ink)}
-.creator-pins{grid-column:1/-1;min-width:0;margin-top:6px}
-.creator-pins header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.creator-pins{grid-column:1/-1;min-width:0;padding:16px 20px;border-radius:22px;background:#f1eade}
+.creator-pins header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
 .shell .creator-pins h2{font:600 20px Arial;letter-spacing:-.6px;margin:0}
 .creator-pins h2 button{font:inherit;letter-spacing:inherit;color:inherit;background:none;border:none;padding:0}
-.creator-pins input{max-width:45%;width:190px;border:1px solid #16141833;background:#fff9;font-size:13px;border-radius:30px;padding:9px 15px}
-.pin-strip{display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 36px)/4);gap:12px;overflow-x:auto;padding:4px 2px 10px;scroll-snap-type:x proximity;scrollbar-width:thin}
-.pin-strip button{scroll-snap-align:start;background:none;border:0;text-align:left;color:inherit;font-size:14px;padding:0;overflow:hidden}
-.pin-strip img{width:100%;height:clamp(92px,8vw,136px);object-fit:cover;display:block;border-radius:15px}
-.pin-strip button:nth-child(3n+2) img{object-position:50% 30%}
-.pin-strip button span{display:block;margin:9px 0 3px;font-weight:600;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.creator-pins input{max-width:49%;width:190px;border:1px solid #827986;background:#fff;font-size:16px;border-radius:30px;padding:8px 12px}
+.pin-strip button{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;width:100%;min-height:44px;background:none;border:0;border-top:1px solid #493e3533;text-align:left;color:inherit;font-size:14px;padding:10px 4px;overflow-wrap:anywhere}
+.pin-strip button[hidden]{display:none}
+.pin-strip button span{font-weight:600}
+.pin-strip button:hover span{text-decoration:underline}
 .pin-strip button small{color:#554f4a}
-.pin-strip .new-pin{min-height:120px;text-align:center;border:1px dashed #938d84;border-radius:15px;background:#f1eade}
-.pin-strip .new-pin b{display:block;font-size:26px;margin-bottom:8px}
+.pin-feedback:not(:empty){display:block;margin:8px 0}
+.creator-pins>.btn{margin-top:8px}
 @media(prefers-reduced-motion:no-preference){
- .pin-strip button img,.queue-filters button{transition:transform .3s,border-radius .3s,background .35s}
- .pin-strip button:is(:hover,:focus-visible) img{transform:translateY(-3px);border-radius:28px}
  .queue-items:not([hidden]),.creator-overview .agenda button{animation:slide-row .32s ease-out}
  @keyframes slide-row{from{transform:translateY(6px);opacity:.3}}
 }
@@ -625,19 +620,16 @@ agent-stage button:focus-visible{outline:3px solid var(--ink);outline-offset:3px
  .creator-desk .schedule{display:block}
  .creator-desk .agenda-heading{margin-bottom:12px}
  .creator-desk .tiles{grid-template-columns:minmax(0,1fr)}
- .creator-desk .pin-strip{grid-auto-columns:45%}
  .creator-desk .planner>.btn{margin-bottom:12px}
 }
 @media(max-width:800px){
  .shell.creator-desk .sidebar{background:transparent}
  .creator-overview .planner{padding:0}
- .creator-pins .pin-strip{grid-auto-columns:39%}
  .creator-desk .welcome{gap:13px}
  .creator-desk .desk-controls{width:100%;justify-content:space-between}
  .creator-overview .tile{padding:16px}
 }
 @media(max-width:520px){
- .creator-pins .pin-strip{grid-auto-columns:46%}
  .creator-overview .summary-grid button small{font-size:10px}
  .creator-overview .agenda-heading{margin-top:10px}
  .creator-overview .blush .btn{padding:6px 12px}

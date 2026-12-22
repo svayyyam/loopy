@@ -1,6 +1,6 @@
 // The same runtime accepts a local Ollama model or a configured hosted provider.
 export function createModel({url, model, apiKey = '', timeoutMs = 90000, maxTokens = 1800, temperature = 0.5, onUsage} = {}) {
-  if (!url || !model) return null;
+  if (!url || !model || /gemma/i.test(model)) return null;
   const endpoint = new URL(url);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname);
   if (endpoint.protocol !== 'https:' && !local) {
@@ -33,7 +33,7 @@ export function createModel({url, model, apiKey = '', timeoutMs = 90000, maxToke
 export function localDirector(model,onUsage){
   if(!model)return null;
   if(model===qwenTag)return process.env.NODE_ENV==='production'?null:localQwen(onUsage);
-  if(!['qwen2.5-coder:7b','gemma3:1b'].includes(model))throw Error('Choose an installed local Spark model');
+  if(model!=='qwen2.5-coder:7b')throw Error('Choose an installed local Spark model');
   return createModel({url:'http://127.0.0.1:11434/v1/chat/completions',model,
     timeoutMs:90000,maxTokens:180,temperature:0,onUsage});
 }
@@ -65,4 +65,26 @@ export function localQwen(onUsage){
     return result.message.content;
   };
   return Object.assign(generate,{visual:true});
+}
+
+// Disabled unless a server operator supplies BOTH an approved model and a
+// reviewed transport. No default endpoint, credentials or runtime registration.
+// Only send an explicitly released text brief, never raw timeline media.
+export function premiumPlanner({provider,model,authorize,transport}={}){
+  if(!['anthropic','openai'].includes(provider)||typeof model!=='string'||!model.trim()||
+     typeof authorize!=='function'||typeof transport!=='function')throw Error('Planner disabled');
+  return async ({brief,signal})=>{
+    if(typeof brief!=='string'||!brief.trim()||brief.length>4000)throw Error('Text brief required');
+    const deadline=AbortSignal.any([signal,AbortSignal.timeout(30000)].filter(Boolean));
+    if(await authorize({provider,model,brief,signal:deadline})!==true)throw Error('Planner not authorized');
+    deadline.throwIfAborted();
+    const task='Recommend one of tight, proof, manual. Return only the name. Choose manual when uncertain.';
+    const body=provider==='anthropic'?
+      {model,system:task,max_tokens:32,messages:[{role:'user',content:brief}]}:
+      {model,instructions:task,input:brief,max_output_tokens:32,store:false};
+    const result=await transport({provider,body,signal:deadline});
+    deadline.throwIfAborted();
+    const answer=provider==='anthropic'?result?.content?.[0]?.text:result?.output_text;
+    return ['tight','proof'].includes(answer?.trim())?answer.trim():'manual';
+  };
 }

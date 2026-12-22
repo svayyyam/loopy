@@ -1,16 +1,18 @@
+import {renderStudio} from './studio-render.js';
+import {socialFilters} from './social-edit.js';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile,readFile,link} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createCanvas} from '@napi-rs/canvas';
 
 const execute=promisify(execFile);
-async function scratch(work){
+export async function scratch(work,timeout=25000){
   const cwd=await mkdtemp(join(tmpdir(),'loopy-'));
-  const command=(name,args)=>execute(name,['-v','error',...args],{cwd,timeout:25000,killSignal:'SIGKILL'});
+  const command=(name,args)=>execute(name,['-v','error',...args],{cwd,timeout,killSignal:'SIGKILL'});
   try{
-    return await work({
+    return await work({cwd,link:(from,to)=>link(join(cwd,from),join(cwd,to)),
       write:(name,data)=>writeFile(join(cwd,name),data),
       read:name=>readFile(join(cwd,name)),
       ffmpeg:args=>command('ffmpeg',['-nostdin','-xerror',...args]),
@@ -70,6 +72,7 @@ function largeCaption(text){
 }
 
 export function render(clips,caption,picture={scale:100},lockedAudio){
+  if(picture.studio)return scratch(io=>renderStudio(io,clips,picture.studio,lockedAudio),120000);
   if(picture.opening){
     const source=clips.find(c=>c.asset===picture.opening.asset);
     if(!source||!lockedAudio)throw Error('Missing locked source');
@@ -84,17 +87,26 @@ export function render(clips,caption,picture={scale:100},lockedAudio){
       await write(name,media);
       inputs.push('-protocol_whitelist','file','-f','mov','-ss',String(start/1000),'-t',String(duration),'-i',name);
       filters.push(
-        `[${i}:v:0]setpts=PTS-STARTPTS,fps=25,scale=540:960:force_original_aspect_ratio=increase,crop=540:960,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=duration=${duration}[v${i}]`,
+        `[${i}:v:0]setpts=PTS-STARTPTS,fps=25,${picture.social?'':'scale=540:960:force_original_aspect_ratio=increase,crop=540:960,setsar=1,'}format=yuv420p,tpad=stop_mode=clone:stop_duration=1,trim=duration=${duration}[v${i}]`,
         `[${i}:a:0]asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration=${duration}[a${i}]`);
     }
+    let subtitles;
+    if(picture.social)subtitles=await socialFilters({write,inputs,filters,clips,picture,caption});
+    else {
     await write('text.png',picture.scale===125?largeCaption(caption):label(caption,685));
     filters.push('[v0][a0][v1][a1][v2][a2]concat=n=3:v=1:a=1[v][audio]','[v][3:v]overlay[out]');
-    await ffmpeg([...inputs,'-i','text.png','-filter_complex',filters.join(';'),'-map','[out]','-map','[audio]',
+    inputs.push('-i','text.png');
+    }
+    await ffmpeg([...inputs,'-filter_complex',filters.join(';'),'-map','[out]','-map','[audio]',
       '-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart','out.mp4']);
     const streams=await probe('out.mp4');
     const video=streams.find(s=>s.codec_name==='h264');
     const ms=Math.floor(Number(video?.duration)*1000);
     if(!(Math.abs(ms-total)<=80)||!streams.some(s=>s.codec_name==='aac'))throw Error('Incomplete render');
+    if(picture.windows){
+      const expected=picture.small?[540,960]:[1080,{reel:1920,feed:1350,square:1080}[picture.social.format]];
+      if(video.width!==expected[0]||video.height!==expected[1]||video.r_frame_rate!=='25/1')throw Error('Unexpected timeline format');
+    }
     const end=new Date(Math.min(ms,total)).toISOString().slice(11,23).replace('.',',');
     if(lockedAudio){
       await write('locked.mp4',lockedAudio);
@@ -103,7 +115,7 @@ export function render(clips,caption,picture={scale:100},lockedAudio){
       if(JSON.stringify(signature(await probe('locked.mp4')))!==JSON.stringify(signature(await probe('final.mp4'))))
         throw Error('Locked stream timing changed');
     }
-    return {mp4:await read(lockedAudio?'final.mp4':'out.mp4'),srt:`1\n00:00:00,000 --> ${end}\n${caption}\n`};
+    return {mp4:await read(lockedAudio?'final.mp4':'out.mp4'),srt:subtitles?subtitles(Math.min(ms,total)):`1\n00:00:00,000 --> ${end}\n${caption}\n`};
   });
 }
 
@@ -138,5 +150,27 @@ export function sampleWindow(bytes,times){
       images.push({ms:Math.round(pts*1000),image:(await read(name)).toString('base64')});
     }
     return images;
+  });
+}
+
+// Local only. Analyse the saved render, never infer words or scene semantics.
+export function inspectSound(bytes){
+  return scratch(async({write,probe,ffmpeg})=>{
+    await write('review.mp4',bytes);
+    const streams=await probe('review.mp4');
+    const v=streams.find(s=>s.codec_type==='video');
+    const {stderr}=await ffmpeg(['-loglevel','info','-i','review.mp4','-vn','-af',
+      'silencedetect=noise=-40dB:d=0.3,ebur128=peak=true','-f','null','-']);
+    const summary=stderr.split('Summary:').at(-1);
+    const integrated=summary.match(/I:\s+(-?[\d.]+) LUFS/)?.[1];
+    const peak=summary.match(/Peak:\s+(-?[\d.]+) dBFS/)?.[1];
+    const quiet=[];
+    let from;
+    for(const [,edge,time] of stderr.matchAll(/silence_(start|end):\s*([\d.]+)/g)){
+      const ms=Math.min(Math.round(Number(v.duration)*1000),Math.round(Number(time)*1000));
+      if(edge==='start')from=ms;
+      else if(from!==undefined){quiet.push([from,ms]);from=undefined;}
+    }
+    return {width:v.width,height:v.height,frames:Number(v.nb_frames),integrated:integrated||null,peak:peak||null,quiet};
   });
 }

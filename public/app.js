@@ -288,16 +288,27 @@ async function render(){stopFlow?.();stopFlow=null;
  root.innerHTML=typeof result==='string'?result:result.html;
  if(typeof result!=='string')result.mount(root);}catch(e){if(epoch===renderEpoch)document.querySelector('#content').innerHTML=`<div class="error">${esc(e.message)}</div>`;}}
 async function go(v,id){view=v;selected=id;await render();window.scrollTo(0,0);}
-function agentOverview(){
+function agentOverview(work){
  const creator=user.role==='creator', name=creator?'Spark':'Kin';
- return `<section class="assistant-tools"><h2><img src="/assets/${name.toLowerCase()}.jpeg" alt="">Ask ${name}</h2><form data-form="agent-open" class="form-grid">
-   ${field('prompt',creator?'What are you working on?':'What campaign are you planning?','','text','maxlength="4000"')}
-   ${submit('Open '+name+' chat')}
- </form><div class="actions">${creator
+ const first=work[0];
+ const shortcut=(label,command,agent=name.toLowerCase(),attach=false)=>`<button type="button" data-action="open-agent" data-specialist="${agent}" data-prompt="${esc(command)}" data-context="${attach&&first?(creator?'project:':'campaign:')+esc(first.id):''}">${label}</button>`;
+ return `<section class="assistant-tools" data-flow="${creator?'spark':'kin'}">
+   <div class="desk-art" aria-hidden="true"><div><img src="/assets/${name.toLowerCase()}.jpeg" alt=""></div>
+   <svg viewBox="0 0 190 164"><path d="M41 108Q5 119 12 132C25 154 180 104 177 79Q176 71 154 76"/><path d="M148 15v30m-15-15h30M25 47v19m-9-10h18"/></svg></div>
+   <h2>${creator?'What’s the hook?':'Who fits the brief?'}</h2>
+   <form data-form="agent-open" class="form-grid">
+    <label><span class="sr-only">Ask ${name}</span><input name="prompt" maxlength="4000" placeholder="${creator?'Give Spark a topic or a messy first line…':'Ask Kin about a campaign or audience…'}"></label>
+    ${submit('Ask '+name+' ↗')}
+   </form>
+   <div class="desk-shortcuts">${creator?
+     shortcut('Write like me','/voice ')+shortcut('Shot list','/shoot','spark',true)+'<button type="button" data-action="studio-open">Edit my video</button>'+shortcut('Brand fit','/match','kin'):
+     shortcut('Rank creators','/match ','kin',true)+shortcut('Launch plan','/plan','kin',true)+shortcut('Creator kit','/kit','spark',true)}</div>
+   <details class="more-starters"><summary>More prompts</summary><div class="actions">${creator
    ? agentButton('Create','Help me draft a hook, script and caption for ')+agentButton('Plan a shoot','Build a timed shot list with lighting and sound cues for ')+agentButton('Plan an edit','Suggest cuts, effects and timed subtitles for these takes: ')+agentButton('Coach','Give me feedback and suggest one thing to try next.')
-   : agentButton('Draft a campaign','Help me write a campaign brief.')+agentButton('Find creators','Help me find creators who fit my campaign.')+agentButton('Compare groups','Group opted-in creators by niche and language. Explain each fit and mark missing audience evidence for this campaign: ')}</div></section>`;
+   : agentButton('Draft a campaign','Help me write a campaign brief.')+agentButton('Find creators','Help me find creators who fit my campaign.')+agentButton('Compare groups','Group opted-in creators by niche and language. Explain each fit and mark missing audience evidence for this campaign: ')}</div></details>
+   ${first?`<small class="desk-source">Quick tools use ${esc(first.title)} · Change in chat</small>`:''}
+ </section>`;
 }
-
 function localDay(date){
  return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
 }
@@ -319,7 +330,7 @@ function dashboardFees(deals,creator){
      ${sum?`<svg class="pay-ring" viewBox="0 0 100 100" role="img" aria-label="${share}% marked paid"><circle cx="50" cy="50" r="42"/><circle cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="${share} 100" transform="rotate(-90 50 50)"/><text x="50" y="49" text-anchor="middle">${share}%</text><text x="50" y="68" text-anchor="middle" class="ring-label">paid</text></svg>`:''}
    </div>`;
  }).join('');
- return `<article class="tile sunset">${tileLink(creator?'Brand fees':'Creator fees','campaigns')}
+ return `<article class="tile sunset" data-flow="${creator?'creator-fees':'brand-fees'}">${tileLink(creator?'Brand fees':'Creator fees','campaigns')}
    ${balances||'<strong class="figure">—</strong><p>Fees appear when both sides accept an agreement.</p>'}
    <small>Payment status reported by the brand</small></article>`;
 }
@@ -338,7 +349,7 @@ function dashboardResults(metrics,deals){
  const title=tileLink('Performance','analytics');
  if(series.length<2){
    const stages=[['Accepted',deals],['Submitted',deals.filter(d=>d.latest_submission)],['Approved',deals.filter(d=>d.approval_status==='approved')]];
-   return `<article class="tile blush summary">${title}
+   return `<article class="tile blush summary" data-flow="performance">${title}
     <div class="summary-grid">${stages.map(([label,group],i)=>`<button data-stage="${i}" aria-expanded="false"><small>${label} ↘</small><strong class="figure">${group.length}</strong><progress max="${deals.length||1}" value="${group.length}"></progress></button>`).join('')}</div>
     ${stages.map(([label,group],i)=>`<div class="stage-list" data-list="${i}" hidden>${group.map(d=>`<button class="work-link" data-action="agreement-open" data-id="${esc(d.id)}"><span>${esc(d.campaign_title)}</span><small>Open ↗</small></button>`).join('')||`<p>No ${label.toLowerCase()} agreements yet.</p>`}</div>`).join('')}
     ${metrics.slice(0,3).map(m=>`<div class="past-result">${esc(m.name)} · ${display(m)} <small>${esc(m.platform)} · ${esc(m.observed_at.slice(0,10))}</small></div>`).join('')||'<p>Log two matching observations to track a trend.</p>'}
@@ -355,7 +366,7 @@ function dashboardResults(metrics,deals){
  }).join(' ');
  const bars=points.map(({x,y},i)=>`<rect x="${x-8}" y="${y}" width="16" height="${113-y}" rx="5"/>`).join('');
  const values=series.map((m,i)=>`<button type="button" class="probe" data-index="${i}" data-value="${display(m)}" data-date="${date(m)}" aria-label="${date(m)}, ${display(m)}" aria-pressed="${m===latest}">${date(m)}</button>`).join('');
- return `<article class="tile blush performance">
+ return `<article class="tile blush performance" data-flow="performance">
   <div class="chart-top">${title}<button class="switch-chart" aria-pressed="false">Bar view</button></div>
   <div class="chart-top"><div><small>${esc([latest.platform,latest.surface,latest.distribution,latest.evidence_state].filter(Boolean).join(' · '))}</small>
     <strong class="result-name">${latest.name.toLowerCase()===latest.unit.toLowerCase()?display(latest):esc(latest.name)+' · '+display(latest)}</strong></div>${logAction}</div>
@@ -415,74 +426,108 @@ function wireDashboard(root){
  }
 }
 
-// Paint a small, softly scaled colour field behind the chart. The SVG and
-// numbers remain separate, crisp and stationary while the colours flow.
-function flowBehindChart(root){
- const tile=root.querySelector('.creator-overview .blush');
- if(!tile||!window.IntersectionObserver||!window.matchMedia)return;
- const canvas=document.createElement('canvas');
- canvas.width=128;
- canvas.height=60;
- canvas.setAttribute('aria-hidden','true');
- const ctx=canvas.getContext('2d');
- if(!ctx)return;
- tile.prepend(canvas);
- const frame=ctx.createImageData(canvas.width,canvas.height);
- const colours=[[255,224,94],[255,244,171],[255,165,72],[255,101,93],[255,143,182],[255,196,220]];
- let visible=false,last=0,time=0,request=0,x=.68,y=.35,tx=x,ty=y;
- function draw(now){
-   if(!root.isConnected||!tile.isConnected){observer.disconnect();return;}
-   if(!visible)return;
-   request=requestAnimationFrame(draw);
-   if(now-last<40)return;
-   const dt=Math.min(.09,(now-last)/1000);
-   last=now;
-   if(motionPreference.matches)return;
-   time+=dt;
-   x+=(tx-x)*.12;
-   y+=(ty-y)*.12;
-   const {sin,cos}=Math;
-   for(let row=0,i=0;row<60;row++){
-     const v=row/60;
-     const bend=.14*sin(time*.88+v*4)+.07*cos(v*6-time);
-     for(let col=0;col<128;col++,i+=4){
-       const u=col/128;
-       const ripple=sin(5*u+3*v+sin(time+v*4)+time*.55);
-       const glow=Math.exp(-11*((u-x)**2+(v-y)**2));
-       const f=Math.max(0,Math.min(4.999,1.08+3*u+bend*3+.56*ripple-.94*glow+.32*cos(time+u*6-v*3)));
-       const k=Math.floor(f),mix=(f-k)**2*(3-2*(f-k));
-       for(let c=0;c<3;c++)frame.data[i+c]=colours[k][c]*(1-mix)+colours[k+1][c]*mix;
-       frame.data[i+3]=255;
+// One clock for the visible cards. Small canvases keep the flowing colour
+// fields separate from charts, copy and controls.
+function flowDashboard(root){
+ if(!window.IntersectionObserver||!motionPreference)return;
+ const palettes={
+   spark:['#f5e4a5','#fff4c9','#ebbe49'],
+   kin:['#ebd7f5','#faf0ff','#c1a0e3'],
+   performance:['#ffac82','#fff0a6','#ff8392'],
+   'creator-fees':['#d4e69f','#f7fbc9','#92c9a5'],
+   'brand-fees':['#e4dbef','#f8f1ff','#bda5dd'],
+   deliveries:['#c1b2fa','#edeaff','#a58cfd'],
+   reviews:['#ffe1df','#fff0e3','#efadaf'],
+   projects:['#f1eade','#fffdf7','#e4d4b6'],
+   campaigns:['#fefdf9','#ffffff','#e1dcd2'],
+   planner:['#fffdfa','#ffffff','#ebe4da']
+ };
+ const cards=new Map(),visible=new Set();
+ let frame=0,last=0;
+ function paint(now){
+   frame=0;
+   if(now-last>=40){
+     last=now;
+     for(const {canvas,ctx,palette,phase,pointer} of visible){
+       const {width,height}=canvas;
+       const t=now/2200+phase;
+       ctx.fillStyle=palette[0];
+       ctx.fillRect(0,0,width,height);
+       ctx.save();
+       ctx.scale(width,height);
+       const x=pointer?.x??.36+.24*Math.sin(t);
+       const y=pointer?.y??.48+.22*Math.cos(t*.8);
+       for(const [index,px,py] of [[2,1-x,.54+.24*Math.sin(t+.8)],[1,x,y]]){
+         const gradient=ctx.createRadialGradient(px,py,0,px,py,.72);
+         gradient.addColorStop(0,palette[index]);
+         gradient.addColorStop(1,palette[index]+'00');
+         ctx.fillStyle=gradient;
+         ctx.fillRect(0,0,1,1);
+       }
+       ctx.restore();
      }
    }
-   ctx.putImageData(frame,0,0);
+   sync();
  }
- const observer=new IntersectionObserver(([entry])=>{
-   visible=entry.isIntersecting;
-   cancelAnimationFrame(request);
-   if(visible)request=requestAnimationFrame(draw);
+ function sync(){
+   if(visible.size&&!document.hidden&&!motionPreference.matches){
+     if(!frame)frame=requestAnimationFrame(paint);
+   }else{
+     cancelAnimationFrame(frame);
+     frame=0;
+   }
+ }
+ const observer=new IntersectionObserver(entries=>{
+   for(const {target,isIntersecting} of entries){
+     const card=cards.get(target);
+     if(isIntersecting)visible.add(card);
+     else visible.delete(card);
+   }
+   sync();
  });
- observer.observe(tile);
- tile.addEventListener('pointermove',e=>{
-   const rect=tile.getBoundingClientRect();
-   tx=(e.clientX-rect.left)/rect.width;
-   ty=(e.clientY-rect.top)/rect.height;
- });
- tile.addEventListener('pointerleave',()=>{tx=.68;ty=.35;});
- return ()=>{observer.disconnect();cancelAnimationFrame(request);};
+ for(const [phase,tile] of [...root.querySelectorAll('[data-flow]')].entries()){
+   const canvas=document.createElement('canvas');
+   canvas.width=128;
+   canvas.height=60;
+   canvas.className='card-flow';
+   canvas.setAttribute('aria-hidden','true');
+   const ctx=canvas.getContext('2d',{alpha:false});
+   if(!ctx)continue;
+   const card={canvas,ctx,palette:palettes[tile.dataset.flow],phase:phase*1.74};
+   const [base,light,deep]=card.palette;
+   tile.style.setProperty('--card-rest',`linear-gradient(125deg,${light},${base} 60%,${deep})`);
+   ctx.fillStyle=base;
+   ctx.fillRect(0,0,128,60);
+   tile.prepend(canvas);
+   cards.set(tile,card);
+   observer.observe(tile);
+   tile.addEventListener('pointermove',event=>{
+     if(event.pointerType!=='mouse'||motionPreference.matches)return;
+     const bounds=tile.getBoundingClientRect();
+     card.pointer={x:(event.clientX-bounds.left)/bounds.width,y:(event.clientY-bounds.top)/bounds.height};
+   });
+   tile.addEventListener('pointerleave',()=>{card.pointer=null;});
+ }
+ motionPreference.addEventListener('change',sync);
+ document.addEventListener('visibilitychange',sync);
+ return ()=>{
+   observer.disconnect();
+   cancelAnimationFrame(frame);
+   motionPreference.removeEventListener('change',sync);
+   document.removeEventListener('visibilitychange',sync);
+ };
 }
 
 function creatorPins(rows){
- return `<section class="creator-pins">
+ return `<section class="creator-pins" data-flow="projects">
   <header>${tileLink('Your projects','projects')}
    ${rows.length?'<input type="search" aria-label="Search projects" placeholder="Search projects">':''}
   </header>
-  <div class="pin-strip">${rows.map((r,i)=>`<button data-action="project-open" data-id="${esc(r.id)}">
-    <img loading="lazy" src="/assets/${['brass','camera','desk'][i%3]}.jpg" alt="">
-    <span>${esc(r.title)}</span><small>${esc(r.language)} ↗</small>
-  </button>`).join('')}
-  <button data-action="navigate" data-id="projects" class="new-pin"><b>＋</b> New project</button></div>
+  ${rows.length?`<div class="pin-strip">${rows.map(r=>`<button data-action="project-open" data-id="${esc(r.id)}">
+    <span>${esc(r.title)}</span><small>${esc(r.language)}</small><b aria-hidden="true">↗</b>
+  </button>`).join('')}</div>`:'<p>Start with a topic, then draft a hook and script.</p>'}
   <small class="pin-feedback" aria-live="polite"></small>
+  ${button('New project','navigate','projects',true)}
  </section>`;
 }
 
@@ -504,14 +549,14 @@ function wireCreator(root){
      root.querySelector('[data-queue-list="'+other.dataset.queue+'"]').hidden=button!==other;
    }
  };
- return flowBehindChart(root);
+
 }
 
 function dashboardWork(rows,creator){
  if(creator)return creatorPins(rows);
- return `<article class="tile sage">${tileLink(creator?'Your projects':'Your campaigns',creator?'projects':'campaigns')}
+ return `<article class="tile sage" data-flow="campaigns">${tileLink(creator?'Your projects':'Your campaigns',creator?'projects':'campaigns')}
   <strong class="figure">${rows.length}</strong>
-  ${rows.slice(0,3).map(r=>`<button class="work-link" data-action="${creator?'project-open':'report'}" data-id="${esc(r.id)}"><span>${esc(r.title)}</span><small>${creator?'Open':'Report'} ↗</small></button>`).join('') ||
+  ${rows.map(r=>`<button class="work-link" data-action="${creator?'project-open':'report'}" data-id="${esc(r.id)}"><span>${esc(r.title)}</span><small>${creator?'Open':'Report'} ↗</small></button>`).join('') ||
   `<p>${creator?'Start with a topic, then draft a hook and script.':'Save a brief to start inviting creators.'}</p>${button(creator?'Start a project':'Plan a campaign','navigate',creator?'projects':'campaigns',true)}`}
  </article>`;
 }
@@ -523,12 +568,12 @@ function dashboardQueue(deals,creator){
  const focus=creator?delivery:reviews;
  const groups=creator?[['To deliver',delivery],['In review',reviews],['Revisions',revisions]]:
    [['To review',reviews],['Revisions',revisions],['Approved',deals.filter(a=>a.approval_status==='approved')]];
- if(creator)return `<article class="tile iris">${tileLink('Deliveries','campaigns')}
-   <div class="queue-filters">${groups.map(([name,list],i)=>`<button data-queue="${i}" aria-pressed="${!i}">${name} · ${list.length}</button>`).join('')}</div>
+ if(creator)return `<article class="tile iris" data-flow="deliveries">${tileLink('Deliveries','campaigns')}
+   <div class="queue-filters">${groups.map(([name,list],i)=>`<button data-queue="${i}" aria-pressed="${!i}">${name} · ${list.length}<progress aria-label="${name} out of accepted agreements" value="${list.length}" max="${deals.length||1}"></progress></button>`).join('')}</div>
    ${groups.map(([name,list],i)=>`<div class="queue-items" data-queue-list="${i}" ${i?'hidden':''}>
      ${list.map(a=>`<button class="work-link" data-action="agreement-open" data-id="${esc(a.id)}"><span>${esc(a.campaign_title)}</span><small>${new Date(a.deadline).toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'})} ↗</small></button>`).join('')||'<p>No work in this group.</p>'}
    </div>`).join('')}</article>`;
- return `<article class="tile iris">${tileLink(creator?'Deliveries':'Reviews','campaigns')}
+ return `<article class="tile iris" data-flow="reviews">${tileLink(creator?'Deliveries':'Reviews','campaigns')}
    <strong class="figure">${focus.length}</strong>
    <div class="queue-counts">${groups.map(([name,list])=>`<span>${name} · ${list.length}<progress value="${list.length}" max="${deals.length||1}"></progress></span>`).join('')}</div>
    ${focus.length?`<button class="work-link" data-action="agreement-open" data-id="${esc(focus[0].id)}"><span>${esc(focus[0].campaign_title)}</span><small>Due ${new Date(focus[0].deadline).toLocaleDateString('en-IN',{day:'numeric',month:'short',timeZone:'UTC'})} ↗</small></button>`:
@@ -600,15 +645,15 @@ async function overview(){
  const html=`<div class="overview ${creator?'creator':'brand'}-overview">
   <header class="welcome"><div><small>${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'})}</small><h1>Good to see you, <em>${esc(user.name.split(' ')[0])}.</em></h1></div>
   <div class="desk-controls">${button(creator?'+ New project' :'+ New campaign','navigate',creator?'projects':'campaigns')}</div></header>
-  <div class="desk"><div class="desk-main"><div class="tiles">
+  <div class="desk"><div class="desk-main">${agentOverview(work)}<div class="tiles">
    ${dashboardResults(metrics,deals)}
    ${dashboardFees(deals,creator)}${dashboardQueue(deals,creator)}
    ${dashboardWork(work,creator)}
-  </div>${agentOverview()}</div>
-  <aside class="planner" aria-label="Deadline planner"><div class="schedule"></div>
+  </div></div>
+  <aside class="planner" data-flow="planner" aria-label="Deadline planner"><div class="schedule"></div>
   ${button(creator?'Find brands ↗':'Find creators ↗','navigate',creator?'opportunities':'market')}</aside></div>
  </div>`;
- return {html,mount:root=>{bindSchedule(root,items);wireDashboard(root);if(creator)stopFlow=wireCreator(root);}};
+ return {html,mount:root=>{bindSchedule(root,items);wireDashboard(root);if(creator)wireCreator(root);stopFlow=flowDashboard(root);}};
 }
 
 const pages={
@@ -643,11 +688,17 @@ async resources(){
 
 async projects(){const rows=await api('/projects');return heading('CREATOR STUDIO','Small idea. Next chapter.','Shape your content and keep every experiment together.')+`<section class="card"><h2>Create a project</h2><form data-form="project" class="form-grid">${field('title','Project name','','text','required maxlength="150"')}${field('topic','Topic / audience promise','','text','required maxlength="300"')}${select('language','Writing language',langs,user.language)}<details data-project-fields class="full"><summary>Optional draft</summary>${area('hook','Opening hook')}${area('script','Script')}${area('caption','Caption')}</details>${submit('Create project ↗')}</form></section><div class="section-head"><h2>Your projects</h2><span class="muted">${rows.length} saved</span></div><div class="grid">${rows.map(p=>`<article class="card"><span class="pill">${esc(p.language)}</span><h3 class="space-top">${esc(p.title)}</h3><p>${esc(p.topic)}</p><p class="hint">Updated ${fmt(p.updated_at)}</p>${button('Open workspace ↗','project-open',p.id,true)}</article>`).join('')||empty('Your next idea lives here','Create a project to start a script and a meaningful experiment.')}</div>`;},
 async project(){const projects=await api('/projects'),p=projects.find(p=>p.id===selected);if(!p)throw new Error('Project not found');const [runs,experiments]=await Promise.all([api(`/projects/${p.id}/workflow`),api(`/projects/${p.id}/experiments`)]);const output=runs[0]?JSON.parse(runs[0].output):null;return `<div>${button('← All projects','navigate','projects',true)}</div>`+heading('YOUR CREATOR WORKSPACE',p.title,'Draft in your own voice. Save before asking for fresh editorial feedback.')+`<div class="split"><section class="card"><h2>The draft</h2><form data-form="project-save" data-id="${p.id}" class="form-grid">${field('title','Project name',p.title,'text','required')}${select('language','Writing language',langs,p.language)}<div class="full">${field('topic','Topic / audience promise',p.topic,'text','required')}</div><div class="full">${area('hook','Opening hook',p.hook)}</div><div class="full">${area('script','Script',p.script)}</div><div class="full">${area('caption','Caption',p.caption)}</div>${submit('Save draft')}</form><div class="actions">${agentButton('Create with Spark')}${agentButton('Get feedback','Review this project draft and suggest one improvement.')}${button('Generate local ideas + feedback','workflow',p.id,true)}</div></section><section class="card"><span class="pill">SPARK · EDITORIAL PARTNER</span><h2 class="space-top">Another way in.</h2>${output?`<p class="hint">Saved ${fmt(runs[0].created_at)} · ${runs.length} persisted runs</p>${output.ideas.map(i=>`<p>✧ ${esc(i)}</p>`).join('')}<details><summary>Suggested script & caption</summary><p class="text-block">${esc(output.suggested_script)}</p><p>${esc(output.suggested_caption)}</p><p class="hint">Copy and adapt into your draft.</p></details>${output.feedback.map(s=>`<div class="score"><strong>${s.score}<span class="hint">/5</span></strong><div><h3>${esc(s.criterion)}</h3><p>${esc(s.reason)}</p></div></div>`).join('')}<p class="hint">${esc(output.limitation)}</p>`:empty('A fresh perspective','Save a hook, then generate editable local ideas and explained feedback.')}<div class="notice">Template-based editorial feedback, not an AI model or a probability of virality. Human review is essential, especially for Hindi phrasing.</div></section></div><section class="card"><h2>Plan or log an experiment</h2><form data-form="experiment" data-id="${p.id}" class="form-grid">${area('hypothesis','What do you expect and why?')}${area('change_tested','One change you are testing')}${select('prior_id','Builds on an earlier experiment',[['','First experiment'],...experiments.map(e=>[e.id,e.change_tested.slice(0,70)])])}${select('platform','Platform',['Instagram','YouTube','Other'])}${field('surface','Surface','Reel','text','required')}${select('distribution','Distribution',['organic','paid','unknown'])}${field('published_at','Published at (optional)','','datetime-local')}${field('post_url','Post link (manual posting)','','url')}${field('voice_rating','Sounds like me (1–5, optional)','','number','min="1" max="5"')}${field('creator_minutes','Creator minutes (optional)','','number','min="0"')}${field('operator_minutes','Operator minutes (optional)','','number','min="0"')}${submit('Save experiment')}</form></section><section class="card"><h2>Experiment history</h2>${experiments.map(e=>`<details><summary>${esc(e.change_tested)} · ${e.published_at?'Published':'Planned'}</summary><p>${esc(e.hypothesis)}</p><p class="hint">${esc(e.platform)} / ${esc(e.surface)} / ${esc(e.distribution)} · Voice: ${e.voice_rating??'missing'} / 5</p>${e.post_url?`<a href="${esc(e.post_url)}" target="_blank" rel="noopener noreferrer">Open post ↗</a>`:''}<p class="hint">${e.prior_id?'Linked to previous learning':'First experiment'}</p><div class="actions">${button('Update publication / results','experiment-edit',e.id,true)}${button('Add observation','metric-experiment',e.id,true)}</div></details>`).join('')||empty('Start with one change','Keep planned work and actual published results distinct.')}</section>`;},
-async market(){const [rows,interests]=await Promise.all([api('/discovery'),api('/interests')]);return heading('TWO-WAY DISCOVERY','Good work starts with fit.','Find creators and brands who chose to share their profiles. Private histories stay private.')+`<form data-form="filter" class="toolbar">${select('role','Role',[['','All'],['creator','Creators'],['brand','Brands']])}${field('city','City')}${field('category','Category')}${select('language','Language',[['','All'],...langs])}<button class="btn">Filter</button></form><div id="profiles" class="grid">${profileCards(rows)}</div><section class="card"><h2>Applications & invitations</h2>${interests.map(i=>`<details open><summary>${esc(i.sender_name)} → ${esc(i.recipient_name)} · ${esc(i.kind)} ${status(i.status)}</summary><p>${esc(i.message)}</p>${i.recipient===user.id&&i.status==='pending'?`<div class="actions">${button('Accept interest','interest-accept',i.id)}${button('Decline','interest-decline',i.id,true)}</div>`:''}</details>`).join('')||empty('Make the first move','An accepted interest starts a conversation. Commercial work needs a separate agreement.')}</section>`;},
+async market(){const templates=user.role==='creator'?`<section class="card"><span class="eyebrow">SPARK · YOUR FOOTAGE</span><h2>Start with a template</h2><div class="take-presets">
+ ${[['story','Field notes','An editorial hook with a hand-drawn line'],['studio','On record','A sliding nameplate for interviews'],['kinetic','Beat type','Punchy type for fast tips']].map(([key,title,hint])=>`<button data-action="take-new" data-id="${key}"><strong>${title}</strong><span>${hint} ↗</span></button>`).join('')}
+ </div></section>`:'';const [rows,interests]=await Promise.all([api('/discovery'),api('/interests')]);return heading('TWO-WAY DISCOVERY','Good work starts with fit.','Find creators and brands who chose to share their profiles. Private histories stay private.')+templates+`<form data-form="filter" class="toolbar">${select('role','Role',[['','All'],['creator','Creators'],['brand','Brands']])}${field('city','City')}${field('category','Category')}${select('language','Language',[['','All'],...langs])}<button class="btn">Filter</button></form><div id="profiles" class="grid">${profileCards(rows)}</div><section class="card"><h2>Applications & invitations</h2>${interests.map(i=>`<details open><summary>${esc(i.sender_name)} → ${esc(i.recipient_name)} · ${esc(i.kind)} ${status(i.status)}</summary><p>${esc(i.message)}</p>${i.recipient===user.id&&i.status==='pending'?`<div class="actions">${i.agreement_id?button('Review offer','agreement-open',i.agreement_id):button('Accept interest','interest-accept',i.id)}${button('Decline','interest-decline',i.id,true)}</div>`:''}</details>`).join('')||empty('Make the first move','An accepted interest starts a conversation. Commercial work needs a separate agreement.')}</section>`;},
 async campaigns(){const [cs,aa,profiles]=await Promise.all([api('/campaigns'),api('/agreements'),api('/collaborators')]);return heading('CAMPAIGN WORKSPACE','From a brief to better work.','Clear terms, versioned reviews and observations that keep the next round grounded.')+(user.role==='brand'?`<section class="card"><h2>Plan a campaign</h2><form data-form="campaign" class="form-grid">${field('title','Campaign name','','text','required')}${field('deadline','Deadline','','date','required')}${area('brief','Brief: audience, message, disclosure & constraints')}${area('goal','Goal and how you will measure it')}${field('budget','Planning budget (INR)','','number','required min="0" step="0.01"')}${submit('Save campaign brief')}</form><div class="actions">${agentButton('Plan with Kin')}</div></section>`:'')+`<div class="grid">${cs.map(c=>`<article class="card"><span class="eyebrow">CAMPAIGN</span><h3 class="space-top">${esc(c.title)}</h3><p>${esc(c.brief)}</p><p class="hint">Goal: ${esc(c.goal)}</p><p class="hint">Due ${fmt(c.deadline)}${c.budget!==undefined?' · Planning budget ₹'+esc(c.budget):''}</p>${user.role==='brand'?button('Open report','report',c.id,true)+`<details class="listing"><summary>${c.listing?'Edit public listing':'List for creators'}</summary>
  <p>With a public brand profile, creators can see the title, deadline and summary until the deadline. Your brief and budget stay private. Clear the summary to unlist.</p>
  <form data-form="listing" data-id="${esc(c.id)}"><label>Public summary<textarea name="listing" maxlength="600">${esc(c.listing)}</textarea></label>${submit('Save listing')}</form></details>`:''}</article>`).join('')||empty('Room for your next collaboration',user.role==='brand'?'Create a brief, then propose terms to a creator.':'Campaigns appear when a brand proposes an agreement to you.')}</div>`+(user.role==='brand'&&cs.length?`<section class="card"><h2>Propose an agreement</h2><p class="muted">Both parties must accept these fixed terms before content can be submitted. New terms need a new campaign agreement.</p><form data-form="agreement" class="form-grid">${select('campaign_id','Campaign',cs.map(c=>[c.id,c.title]))}${select('creator','Creator',profiles.map(p=>[p.id,p.name]))}${field('fee','Creator fee','','number','required min="0" step="0.01"')}${select('currency','Currency',['INR','USD','EUR','GBP'])}${area('deliverables','Deliverables')}${area('rights','Usage rights, duration & disclosure')}${field('revisions','Included revisions','1','number','required min="0" max="100"')}${field('deadline','Delivery deadline','','date','required')}${submit('Propose terms')}</form></section>`:'')+`<section><div class="section-head"><h2>Agreements & content</h2></div><div class="grid">${aa.map(a=>`<article class="card"><h3>${esc(a.campaign_title)}</h3>${status(a.approval_status)}<p>${esc(a.deliverables)}</p><p>${a.fee} ${esc(a.currency)} · Payment ${esc(a.payment_status)}</p><p class="hint">${a.brand_accepted?'✓':'○'} Brand accepted · ${a.creator_accepted?'✓':'○'} Creator accepted</p>${button('Open agreement ↗','agreement-open',a.id,true)}</article>`).join('')||empty('No agreements yet','Content approval and payment tracking each have their own status.')}</div></section>`;},
-async agreement(){const a=await api('/agreements/'+selected),s=a.latest_submission;const guidance=a.brand_accepted&&a.creator_accepted?await api('/agreements/'+selected+'/guidance'):null;return `<div>${button('← Campaigns','navigate','campaigns',true)}</div>`+heading('SHARED AGREEMENT',a.campaign_title,'Terms are fixed. A new submission version always needs a new review.')+`<div class="grid two"><section class="card"><h2>The agreement</h2><p class="text-block">${esc(a.deliverables)}</p><p><strong>${a.fee} ${esc(a.currency)}</strong> · Due ${fmt(a.deadline)} · ${a.revisions} included revisions</p>${guidance?`<section class="guidance-section"><h3>Campaign guidance</h3>${user.role==='brand'?`<form data-form="guidance" data-id="${a.id}">${area('content','Guidance shared with the influencer',guidance.content)}${submit('Share guidance')}</form><div class="actions">${agentButton('Draft guidance with Kin','Draft detailed guidance for this accepted agreement.')}</div>`:`<p class="text-block">${esc(guidance.content||'The brand can share detailed guidance here.')}</p>`}</section>`:''}<h3>Rights & disclosure</h3><p class="text-block">${esc(a.rights)}</p><p>${a.brand_accepted?'✓':'○'} Brand accepted · ${a.creator_accepted?'✓':'○'} Creator accepted</p>${!(user.role==='brand'?a.brand_accepted:a.creator_accepted)?button('Accept these terms','agreement-accept',a.id):''}<div class="notice">Acceptance records scope only. No money is transferred and no content is posted.</div></section><section class="card"><h2>Payment record</h2>${status(a.payment_status)}<p>${esc(a.payment_note||'No payment evidence recorded.')}</p>${user.role==='brand'?`<form data-form="payment" data-id="${a.id}" class="stack">${select('status','Status',['unpaid','invoiced','paid','disputed'],a.payment_status)}${area('note','Evidence reference / notes',a.payment_note)}${submit('Update payment record')}</form>`:''}<p class="hint">Self-reported tracking only. Separate from content approval.</p></section></div><section class="card"><div class="row"><h2>Latest content ${s?'· v'+s.version:''}</h2>${status(a.approval_status)}</div>${s?`<p class="text-block">${esc(s.content)}</p>${s.delivery_url?`<a href="${esc(s.delivery_url)}" target="_blank" rel="noopener noreferrer">Delivery link ↗</a>`:''}<p class="hint">Submitted ${fmt(s.created_at)}</p>${a.latest_review?`<p>Review: ${esc(a.latest_review.note)}</p>`:''}${user.role==='brand'?`<form data-form="review" data-id="${s.id}" class="stack">${select('decision','Decision',['approved','changes_requested'])}${area('note','Review notes')}${submit('Save review for v'+s.version)}</form>`:''}`:empty('Waiting for a first version','Both parties must accept the agreement before a creator can submit.')}<details><summary>Version and review history (${a.versions.length})</summary>${a.versions.map(v=>`<h3>Version ${v.version} · ${fmt(v.created_at)}</h3><p class="text-block">${esc(v.content)}</p>${a.reviews.filter(r=>r.submission_id===v.id).map(r=>`<p>${status(r.decision)} ${esc(r.note)}</p>`).join('')}`).join('')}</details></section>${user.role==='creator'&&a.brand_accepted&&a.creator_accepted?`<section class="card"><h2>${s?'Submit a new version':'Submit content'}</h2><form data-form="submission" data-id="${a.id}" class="stack">${area('content','Content / script',s?.content||'')}${field('delivery_url','Delivery link (optional)',s?.delivery_url||'','url')}${submit('Submit version '+((s?.version||0)+1))}</form><p class="hint">Submitting edits clears approval for the latest content. Older decisions remain in history. The revision allowance is recorded in the agreement; additional rounds need both parties to resolve scope.</p></section>`:''}<section class="card"><h2>Campaign observations</h2>${button('Import manual observation','metric-agreement',a.id,true)}<div id="agreement-metrics">${metricTable(await api(`/agreements/${a.id}/metrics`))}</div><p class="hint">Only observations explicitly imported to this shared agreement are visible to both parties.</p></section>`;},
+async agreement(){const a=await api('/agreements/'+selected),s=a.latest_submission;
+ const fixed=a.invitation, creator=user.role==='creator',active=a.brand_accepted&&a.creator_accepted;
+ const cuts=fixed&&creator&&active?(await api('/reels')).flatMap(r=>r.jobs.filter(j=>j.exported&&r.approved===j.version&&!a.versions.some(v=>v.reel_job===j.id)).map(j=>[j.id,r.title+' · v'+j.version+' · '+j.caption+' · '+j.id.slice(0,6)])):[];
+ const video=v=>v.reel_job?`<video controls playsinline preload="metadata" style="width:100%;max-height:420px" src="/api/submissions/${v.id}/video"></video><small>Submitted cut · ${esc(v.reel_job.slice(0,8))}</small>`:'';
+ const guidance=!fixed&&a.brand_accepted&&a.creator_accepted?await api('/agreements/'+selected+'/guidance'):null;return `<div>${button('← Campaigns','navigate','campaigns',true)}</div>`+heading('SHARED AGREEMENT',a.campaign_title,'Terms are fixed. A new submission version always needs a new review.')+`<div class="grid two"><section class="card"><h2>The agreement</h2>${fixed?`<p class="notice">Fixed scope v${a.plan_version} · ${esc(a.invite.status)}</p><p>${esc(a.invite.message)}</p>${creator&&active?button('Open brief in Spark','scope',a.id):''}`:''}<p class="text-block">${esc(a.deliverables)}</p><p><strong>${a.fee} ${esc(a.currency)}</strong> · Due ${fmt(a.deadline)} · ${a.revisions} included revisions</p>${guidance?`<section class="guidance-section"><h3>Campaign guidance</h3>${user.role==='brand'?`<form data-form="guidance" data-id="${a.id}">${area('content','Guidance shared with the influencer',guidance.content)}${submit('Share guidance')}</form><div class="actions">${agentButton('Draft guidance with Kin','Draft detailed guidance for this accepted agreement.')}</div>`:`<p class="text-block">${esc(guidance.content||'The brand can share detailed guidance here.')}</p>`}</section>`:''}<h3>Rights & disclosure</h3><p class="text-block">${esc(a.rights)}</p><p>${a.brand_accepted?'✓':'○'} Brand accepted · ${a.creator_accepted?'✓':'○'} Creator accepted</p>${a.invite?.status!=='declined'&&!(user.role==='brand'?a.brand_accepted:a.creator_accepted)?button('Accept these terms','agreement-accept',a.id):''}<div class="notice">Acceptance records scope only. No money is transferred and no content is posted.</div></section><section class="card"><h2>Payment record</h2>${status(a.payment_status)}<p>${esc(a.payment_note||'No payment evidence recorded.')}</p>${user.role==='brand'?`<form data-form="payment" data-id="${a.id}" class="stack">${select('status','Status',['unpaid','invoiced','paid','disputed'],a.payment_status)}${area('note','Evidence reference / notes',a.payment_note)}${submit('Update payment record')}</form>`:''}<p class="hint">Self-reported tracking only. Separate from content approval.</p></section></div><section class="card"><div class="row"><h2>Latest content ${s?'· v'+s.version:''}</h2>${status(a.approval_status)}</div>${s?`<p class="text-block">${esc(s.content)}</p>${video(s)}${s.delivery_url?`<a href="${esc(s.delivery_url)}" target="_blank" rel="noopener noreferrer">Delivery link ↗</a>`:''}<p class="hint">Submitted ${fmt(s.created_at)}</p>${a.latest_review?`<p>Review: ${esc(a.latest_review.note)}</p>`:''}${user.role==='brand'&&(!fixed||!a.latest_review)?`<form data-form="review" data-id="${s.id}" class="stack">${select('decision','Decision',['approved','changes_requested'])}${area('note','Review notes')}${submit('Save review for v'+s.version)}</form>`:''}`:empty('Waiting for a first version','Both parties must accept the agreement before a creator can submit.')}<details><summary>Version and review history (${a.versions.length})</summary>${a.versions.map(v=>`<h3>Version ${v.version} · ${fmt(v.created_at)}</h3><p class="text-block">${esc(v.content)}</p>${video(v)}${a.reviews.filter(r=>r.submission_id===v.id).map(r=>`<p>${status(r.decision)} ${esc(r.note)}</p>`).join('')}`).join('')}</details></section>${creator&&active&&(!fixed||!s||(s.version<=a.revisions&&a.approval_status==='changes_requested'))?`<section class="card"><h2>${s?'Submit a new version':'Submit content'}</h2><form data-form="submission" data-id="${a.id}" class="stack">${area('content','Content / script',s?.content||'')}${fixed?`<input type="hidden" name="base" value="${s?.id||''}">${select('reel_job','Share this exact approved export',[['','Choose an export'],...cuts])}<p>Approve and export in Spark first. Reopen this agreement to refresh the list.</p>`:field('delivery_url','Delivery link (optional)',s?.delivery_url||'','url')}${submit('Submit version '+((s?.version||0)+1))}</form><p class="hint">Submitting edits clears approval for the latest content. Older decisions remain in history. The revision allowance is recorded in the agreement; additional rounds need both parties to resolve scope.</p></section>`:''}<section class="card"><h2>Campaign observations</h2>${button('Import manual observation','metric-agreement',a.id,true)}<div id="agreement-metrics">${metricTable(await api(`/agreements/${a.id}/metrics`))}</div><p class="hint">Only observations explicitly imported to this shared agreement are visible to both parties.</p></section>`;},
 async analytics(){const ms=await api('/metrics');return heading('OBSERVATIONS','Evidence before assumptions.','Log creator-provided analytics. Keep missing values missing and paid distribution separate.')+`<section class="card"><h2>Your observation log</h2>${user.role==='creator'?agentButton('Get coaching from Spark','Help me interpret an observation and plan one experiment.'):''}${metricTable(ms,user.role==='creator')}<p class="hint">Add observations from a project experiment or a shared agreement. Imports are one validated observation at a time. No scraping or social connection is used.</p></section><section class="card"><h2>Read each result in context</h2><p>Compare the same platform, surface, post age and distribution. A blank value is not zero. Attributed orders describe your tracking method and window; they do not establish incremental sales.</p></section>`;},
 async metric(){return heading('MANUAL ANALYTICS IMPORT','Keep the context with the number.','Paste an observation from creator-provided Insights or your own attribution ledger.')+`<section class="card"><p class="notice">${selected.type==='agreement'?'This observation will be shared with both agreement parties.':'This observation stays private to your creator workspace.'} Enable private analytics storage in your profile first.</p><form data-form="metric" data-id="${selected.id}" data-type="${selected.type}" class="form-grid">${select('platform','Platform',['Instagram','YouTube','Other'])}${field('surface','Surface','Reel','text','required')}${field('name','Metric name','','text','required')}${field('unit','Unit (views, orders, %, INR…)','','text','required')}${area('definition','Exact metric definition')}${area('source','Source reference / creator-provided evidence')}${field('value','Value (blank if missing)','','number','min="0" step="any"')}${field('sample_size','Sample size (if known)','','number','min="0"')}${field('numerator','Numerator (if applicable)','','number','min="0" step="any"')}${field('denominator','Denominator (if applicable)','','number','min="0" step="any"')}${field('observed_at','Observation timestamp','','datetime-local','required')}${field('post_age_hours','Post age in hours (if known)','','number','min="0" step="any"')}${select('distribution','Distribution',['organic','paid','unknown'])}${select('evidence_state','Evidence state',['observed','participant-reported','estimated','missing','unknown','not applicable'])}${area('missing_reason','Missingness reason (required when missing)')}${area('attribution_window','Attribution window, deduplication & returns policy (for sales)')}${submit('Import observation')}</form></section>`;},
 async report(){const r=await api(`/campaigns/${selected}/report`);return `<div>${button('← Campaigns','navigate','campaigns',true)} ${button('Download report JSON','report-download',selected,true)}</div>`+heading('CAMPAIGN LEARNING',r.campaign.title,'A record of work and evidence, with no invented performance claims.')+`<div class="grid"><section class="card"><span class="muted">Creators / accepted</span><div class="big">${r.creators} / ${r.accepted}</div></section><section class="card"><span class="muted">Latest versions approved</span><div class="big">${r.approved_latest}</div></section><section class="card"><span class="muted">Delivery links / missing observations</span><div class="big">${r.delivered} / ${r.missing_observations}</div></section></div><section class="card"><h2>Fees & payment tracking</h2>${Object.entries(r.fees).map(([k,v])=>`<p>${v} ${esc(k)} agreed fees</p>`).join('')||'<p>No fees agreed.</p>'}${r.payment_statuses.map(p=>`<p>${status(p.status)} ${esc(p.note)}</p>`).join('')}<div class="notice">${esc(r.caution)}</div></section><section class="card"><h2>Imported evidence</h2>${metricTable(r.metrics)}</section><section class="card"><h2>For the next campaign</h2>${r.recommendations.map(t=>`<p>↗ ${esc(t)}</p>`).join('')}</section>`;},
@@ -675,6 +726,7 @@ function previewFields(selector, fields){
 window.addEventListener('loopy-tool',({detail})=>{
  if(user && view!==detail)void go(detail);
 });
+window.addEventListener('loopy-agreement',event=>go('agreement',event.detail));
 window.addEventListener('loopy-use',async event=>{
  const {kind,run}=event.detail;
  const data=run.draft, owner=user?.id, epoch=renderEpoch;
@@ -756,6 +808,8 @@ app.addEventListener('click',async event=>{
   if(prompt.length>4000)throw new Error('Shorten the kit to 3,900 characters before sending to Spark.');
   window.dispatchEvent(new CustomEvent('loopy-open-agent',{detail:{agent:'spark',prompt}}));
  }
+ if(action==='take-new')window.dispatchEvent(new CustomEvent('loopy-open-studio',{detail:{preset:v}}));
+ if(action==='studio-open')window.dispatchEvent(new CustomEvent('loopy-open-studio'));
  if(action==='open-agent'){
   const [kind,id]=(b.dataset.context||'').split(':');
   window.dispatchEvent(new CustomEvent('loopy-open-agent',{detail:{agent:b.dataset.specialist||b.dataset.agent||(user.role==='creator'?'spark':'kin'),prompt:b.dataset.prompt,context:id?{kind,id}:undefined}}));
@@ -790,6 +844,7 @@ app.addEventListener('click',async event=>{
   await go(v);
  }
  if(action==='project-open')await go('project',v);
+ if(action==='scope')window.dispatchEvent(new CustomEvent('loopy-open-studio',{detail:{agreement:v}}));
  if(action==='agreement-open')await go('agreement',v);
  if(action==='report')await go('report',v);
  if(action==='metric-experiment')await go('metric',{id:v,type:'experiment'});

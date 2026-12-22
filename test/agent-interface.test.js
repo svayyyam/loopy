@@ -162,3 +162,20 @@ for (const role of ['creator','brand']) {
   assert.equal(find('#agent-panel'),null);
  });
 }
+
+test('Spark offline chat opens the chosen hook and timed draft for review without saving',async t=>{
+ const {db,find,ask}=await fixture(t,'creator',null);
+ find('[data-agent="spark"]').click();
+ await until(()=>find('[data-command="voice"]'));
+ find('[data-command="voice"]').click();
+ assert.equal(find('#agent-message').value,'/voice ');
+ ask('/voice kachori and chutney');
+ const button=await until(()=>find('[data-hook="1"]'));
+ const row=db.prepare('SELECT tool_result,draft FROM agent_runs').get();
+ assert.equal(JSON.parse(row.tool_result).mode,'fallback');
+ button.click();
+ const form=await until(()=>find('[data-form="project"]'));
+ assert.equal(form.elements.namedItem('hook').value,JSON.parse(row.tool_result).options[1]);
+ assert.equal(form.elements.namedItem('script').value,JSON.parse(row.draft).script);
+ assert.equal(db.prepare('SELECT count(*) n FROM projects').get().n,0);
+});

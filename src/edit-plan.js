@@ -78,17 +78,50 @@ export async function choose({model,packet,objective,prior,fail}){
 
 export function applyPicture(base,operations){
   const picture=JSON.parse(base.picture);
+  if(operations[0].type==='graphics'){
+    const graphics=operations[0].graphics;
+    return {picture:JSON.stringify({...picture,graphics}),caption:graphics.title||'Camera take',grade:base.grade};
+  }
   let grade=base.grade;
+  if(operations[0].type==='studio2'){
+    const {studio,cuts,independent}=operations[0];
+    return {picture:JSON.stringify({studio,independent}),cuts:JSON.stringify(cuts),grade};
+  }
+  const timeline=operations.find(op=>op.type==='timeline');
+  if(timeline){
+    if(timeline.template)picture.template=timeline.template;
+    else delete picture.template;
+    picture.windows=timeline.windows;
+    picture.independent=timeline.independent;
+    picture.social={...(picture.social||{type:'social',style:'clean',format:'reel',focus:'center'}),lines:timeline.lines};
+    if(!JSON.parse(base.picture).social)picture.small=true;
+  }
   for(const op of operations){
+    if(op.type==='social'){picture.social=op;delete picture.small;}
     if(op.type==='replaceOpening')picture.opening={asset:op.asset,start:op.start,end:op.end};
     if(op.type==='captionScale')picture.scale=op.percent;
     if(op.type==='grade')grade=op.to;
   }
-  return {picture:JSON.stringify(picture),grade};
+  return {picture:JSON.stringify(picture),grade,...(timeline?{cuts:JSON.stringify(timeline.cuts)}:{})};
 }
 
 export function receipt(operations){
+  if(operations[0].type==='graphics'){
+    const g=operations[0].graphics;
+    return g.look+' · '+g.cues.length+' captions · Original framing and soundtrack';
+  }
+  if(operations[0].type==='studio2'){
+    const {studio,cuts,duration,locked}=operations[0];
+    return [studio.settings.pack+' v1',cuts.length+' shots',duration/1000+' s',studio.cues.length+' captions',
+      locked?'Original sound locked':'Source sound follows shots',studio.format==='feed'?'720 × 900 · 25 fps':'720 × 1280 · 25 fps'].join(' · ');
+  }
+  if(operations[0].type==='timeline'){
+    const op=operations[0];
+    return (op.locked?'Original audio locked. ':'Audio follows cuts. ')+op.cuts.map((c,i)=>
+      'Shot '+(i+1)+' · '+c.start+'–'+c.end+' ms · '+op.lines[i]+' ('+op.windows[i].from+'–'+op.windows[i].to+' ms)').join(' / ');
+  }
   const notes=operations.map(op=>{
+    if(op.type==='social')return op.style+' · '+op.format+' · '+op.focus+' crop. Shot captions and framing updated.';
     if(op.type==='grade')return 'Neutral → Warm.';
     if(op.type==='captionScale')return 'Captions 25% larger.';
     if(/^c[a-f0-9]{12}$/.test(op.evidence))return 'Opening picture selected from local frame samples.';

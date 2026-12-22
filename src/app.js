@@ -1,3 +1,6 @@
+import {stream} from './reels.js';
+import {growth,intake,shortlist} from './growth.js';
+import {campaignDesk,rankCreators} from './studio-tools.js';
 import {createLoops} from './loops.js';
 import {createReels} from './reels.js';
 import { agentForRole, createAgents, opportunities } from './agents.js';
@@ -50,7 +53,7 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
  const db=new DatabaseSync(database);db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;');db.exec(readFileSync(resolve(root,'migrations/001_initial.sql'),'utf8'));
 
  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations(name TEXT PRIMARY KEY)');
- for(const migration of ['002_agents','003_agent_continuations','004_campaign_listings','005_reels','006_director','007_edit_plan','008_loops']){
+ for(const migration of ['002_agents','003_agent_continuations','004_campaign_listings','005_reels','006_director','007_edit_plan','008_loops','009_studio_tools','010_campaign_plans','011_growth','012_studio']){
    db.exec('BEGIN');
    try {
      if(!db.prepare('SELECT name FROM schema_migrations WHERE name=?').get(migration)){
@@ -72,7 +75,7 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
  function campaign(cid,uid){const c=one('SELECT * FROM campaigns WHERE id=?',cid);if(!c||c.brand!==uid)fail(404,'Campaign not found');return c;}
  function agreement(aid,uid){const a=one('SELECT a.*,c.brand,c.title AS campaign_title FROM agreements a JOIN campaigns c ON c.id=a.campaign_id WHERE a.id=?',aid);if(!a||!(a.creator===uid||a.brand===uid))fail(404,'Agreement not found');return a;}
  function accepted(a){if(!a.brand_accepted||!a.creator_accepted)fail(409,'Both parties must accept the agreement first');}
- function agreementView(a){const latest=one('SELECT * FROM submissions WHERE agreement_id=? ORDER BY version DESC LIMIT 1',a.id);const review=latest?one('SELECT * FROM reviews WHERE submission_id=? ORDER BY rowid DESC LIMIT 1',latest.id):null;return {...a,latest_submission:latest||null,latest_review:review||null,approval_status:review?.decision||'pending',versions:all('SELECT * FROM submissions WHERE agreement_id=? ORDER BY version DESC',a.id),reviews:all('SELECT r.* FROM reviews r JOIN submissions s ON s.id=r.submission_id WHERE s.agreement_id=? ORDER BY r.rowid DESC',a.id)};}
+ function agreementView(a){const latest=one('SELECT * FROM submissions WHERE agreement_id=? ORDER BY version DESC LIMIT 1',a.id);const review=latest?one('SELECT * FROM reviews WHERE submission_id=? ORDER BY rowid DESC LIMIT 1',latest.id):null;const invite=a.invitation?one('SELECT message,status FROM interests WHERE id=?',a.invitation):null;return {...a,invite,latest_submission:latest||null,latest_review:review||null,approval_status:review?.decision||'pending',versions:all('SELECT * FROM submissions WHERE agreement_id=? ORDER BY version DESC',a.id),reviews:all('SELECT r.* FROM reviews r JOIN submissions s ON s.id=r.submission_id WHERE s.agreement_id=? ORDER BY r.rowid DESC',a.id)};}
  function experimentData(body,uid,editingId=null){
  const prior=body.prior_id||null;if(prior&&prior===editingId)fail(400,'An experiment cannot link to itself');if(prior&&!one('SELECT id FROM experiments WHERE id=? AND owner=?',prior,uid))fail(404,'Prior experiment not found');
  const published=body.published_at?date(body,'published_at'):null;let url=body.post_url?str(body,'post_url',1000):null;if(url&&!/^https?:\/\//i.test(url))fail(400,'Post URL must use http or https');
@@ -86,7 +89,13 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');res.setHeader('X-Frame-Options','DENY');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
  try{
  const path=new URL(req.url,'http://localhost').pathname;
- if(!path.startsWith('/api/')){if(req.method!=='GET')fail(405,'Method not allowed');const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/agents.js':'agents.js','/loops.js':'loops.js','/agents.css':'agents.css',
+ if(!path.startsWith('/api/')){if(req.method!=='GET')fail(405,'Method not allowed');const files={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/agents.js':'agents.js','/studio.js':'studio.js','/graphics.js':'graphics.js','/footage.js':'footage.js','/loops.js':'loops.js','/agents.css':'agents.css',
+ '/assets/look-clean.mp4':'assets/look-clean.mp4',
+ '/assets/look-editorial.mp4':'assets/look-editorial.mp4',
+ '/assets/look-punch.mp4':'assets/look-punch.mp4',
+ '/assets/look-clean.jpg':'assets/look-clean.jpg',
+ '/assets/look-editorial.jpg':'assets/look-editorial.jpg',
+ '/assets/look-punch.jpg':'assets/look-punch.jpg',
  '/stage.js':'stage.js','/sculpture.js':'sculpture.js','/vendor/three.js':'vendor/three.js',
  '/assets/brushed-silver.png':'assets/brushed-silver.png',
  '/assets/camera.jpg':'assets/camera.jpg','/assets/brass.jpg':'assets/brass.jpg','/assets/desk.jpg':'assets/desk.jpg',
@@ -105,7 +114,9 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
  let body={};
  if(!['GET','HEAD'].includes(req.method)){
  if(req.headers.origin&&req.headers.origin!==`${secure?'https':'http'}://${req.headers.host}`)fail(403,'Cross-origin request rejected');
- if(path==='/api/reels/assets'&&req.method==='POST'){
+ if(path==='/api/reels/take'&&req.method==='POST'){
+   if(!['video/mp4','video/quicktime'].includes(req.headers['content-type']))fail(415,'Choose an MP4 or MOV');
+ }else if(path==='/api/reels/assets'&&req.method==='POST'){
    if(!req.headers['content-type']?.startsWith('video/mp4'))fail(415,'Choose an MP4 clip');
  }else{
  if(!req.headers['content-type']?.startsWith('application/json'))fail(415,'Use application/json');
@@ -141,7 +152,66 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
    if(!loop[2] && req.method==='PATCH')return send(200,loops.pause(uid,loop[1],body.paused));
    if(!loop[2] && req.method==='DELETE')return send(200,loops.remove(uid,loop[1]));
  }
+ if(path==='/api/agents/style'&&req.method==='PUT'){role('creator');return send(200,agents.style(uid,body));}
  if(path==='/api/agents/preferences'&&req.method==='PUT')return send(200,agents.preferences(uid,body.content));
+ const cancelRun=path.match(/^\/api\/agents\/runs\/([^/]+)\/cancel$/);
+ if(cancelRun&&req.method==='POST')return send(200,agents.cancel(uid,cancelRun[1]));
+ const directory=()=>all("SELECT u.id,p.name,p.category,p.city,p.language FROM users u JOIN profiles p ON p.user_id=u.id WHERE p.is_public=1 AND u.role='creator' ORDER BY p.name,u.id");
+ const matches=(c,p,rows)=>shortlist(rows,JSON.parse(p?.intake||'{}'),[p?.brief||c.brief,c.goal,c.title].join(' '),rankCreators);
+ const media=path.match(/^\/api\/submissions\/([^/]+)\/video$/);
+ if(media&&req.method==='GET'){
+   const s=one('SELECT agreement_id,reel_job FROM submissions WHERE id=?',media[1]);
+   if(!s?.reel_job)fail(404,'No submitted cut');
+   const a=agreement(s.agreement_id,uid);
+   accepted(a);
+   const job=one('SELECT mp4 FROM reel_jobs WHERE id=? AND owner=?',s.reel_job,a.creator);
+   if(!job)fail(404,'Cut unavailable');
+   return stream(req,res,job.mp4);
+ }
+ const offer=path.match(/^\/api\/campaigns\/([^/]+)\/(preview|offer)$/);
+ if(offer&&req.method==='POST'){
+   role('brand');
+   const c=campaign(offer[1],uid);
+   const plan=one('SELECT * FROM campaign_plans WHERE campaign_id=? ORDER BY version DESC LIMIT 1',c.id);
+   if(body.version!==(plan?.version||0))fail(409,'Plan changed. Reopen the desk.');
+   if(offer[2]==='preview')return send(200,growth(intake(body.input,str,num,fail),c));
+   if(!plan||!JSON.parse(plan.intake).product)fail(409,'Save product details first.');
+   const creator=str(body,'creator',100);
+   const candidate=directory().find(p=>p.id===creator);
+   if(!candidate||!matches(c,plan,[candidate]).length)fail(409,'Creator no longer matches. Refresh the desk.');
+   if(one('SELECT id FROM agreements WHERE campaign_id=? AND creator=?',c.id,creator))fail(409,'Offer already exists. Open Campaigns.');
+   const terms={fee:num(body,'fee'),rights:str(body,'rights'),deliverables:plan.brief};
+   const message=str(body,'message',2000);
+   if(body.confirm!==true||body.brief!==plan.brief)fail(409,'Review the saved scope first.');
+   const result=transaction(()=>{
+     const invitation=id();
+     insert('interests',{id:invitation,sender:uid,recipient:creator,kind:'invitation',message,status:'pending',created_at:now()});
+     return insert('agreements',{id:id(),campaign_id:c.id,creator,...terms,currency:'INR',deadline:c.deadline,revisions:1,
+       brand_accepted:1,creator_accepted:0,invitation,plan_version:plan.version,created_at:now()});
+   });
+   return send(201,result);
+ }
+ const planRoute=path.match(/^\/api\/campaigns\/([^/]+)\/plan$/);
+ if(planRoute&&['GET','POST'].includes(req.method)){
+   role('brand');
+   const c=campaign(planRoute[1],uid);
+   const latest=one('SELECT * FROM campaign_plans WHERE campaign_id=? ORDER BY version DESC LIMIT 1',c.id);
+   const version=latest?.version||0;
+   if(req.method==='POST'){
+     if(body.version!==version)fail(409,'Another draft was saved. Copy your edits and reopen the plan.');
+     return send(201,insert('campaign_plans',{campaign_id:c.id,version:version+1,intake:body.input===undefined?(latest?.intake||'{}'):JSON.stringify(intake(body.input,str,num,fail)),brief:str(body,'brief',10000),calendar:str(body,'calendar',10000),created_at:now()}));
+   }
+   const desk=campaignDesk(db,uid,c.id);
+   const brief=latest?.brief||c.brief;
+   const input=JSON.parse(latest?.intake||'{}');
+   const candidates=matches(c,latest,directory());
+   const calendar=latest?.calendar||desk.plan.map((text,i)=>{
+     const day=new Date(c.deadline);
+     day.setUTCDate(day.getUTCDate()-[14,7,0][i]);
+     return day.toISOString().slice(0,10)+'   '+text;
+   }).join('\n\n');
+   return send(200,{brief,calendar,version,input,goal:c.goal,budget:c.budget,deadline:c.deadline,saved:latest?.created_at,tools:input.product?growth(input,c):[],matches:candidates,summary:desk.reply,observations:desk.observations,tasks:desk.tasks,asOf:now()});
+ }
  if(path==='/api/agents/runs'&&req.method==='GET'){
    const before=new URL(req.url,'http://localhost').searchParams.get('before');
    if(before!==null&&(!/^\d+$/.test(before)||!Number.isSafeInteger(Number(before))||Number(before)<1))fail(400,'Invalid history position');
@@ -154,6 +224,7 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
  const guidance=path.match(/^\/api\/agreements\/([^/]+)\/guidance$/);
  if(guidance){
    const a=agreement(guidance[1],uid);accepted(a);
+   if(a.invitation&&req.method==='PUT')fail(409,'This scope is fixed.');
    if(req.method==='GET')return send(200,one('SELECT content,updated_at FROM agreement_guidance WHERE agreement_id=?',a.id)||{content:''});
    if(req.method==='PUT'){
      role('brand');const content=str(body,'content',12000);
@@ -163,7 +234,9 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
  }
  if(path==='/api/logout'&&req.method==='POST'){run('DELETE FROM sessions WHERE token=?',session.token);res.setHeader('Set-Cookie','loopy_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true});}
  if(path==='/api/profile'&&req.method==='PUT'){
- update('profiles',{name:str(body,'name',100),language:choice(body,'language',languages),category:str(body,'category',100,false),city:str(body,'city',100,false),bio:str(body,'bio',1000,false),private_notes:str(body,'private_notes',4000,false),is_public:body.is_public===true?1:0,analytics_consent:body.analytics_consent===true?1:0},'user_id',uid);return send(200,userView(uid));
+ update('profiles',{name:str(body,'name',100),language:choice(body,'language',languages),category:str(body,'category',100,false),city:str(body,'city',100,false),bio:str(body,'bio',1000,false),private_notes:str(body,'private_notes',4000,false),is_public:body.is_public===true?1:0,analytics_consent:body.analytics_consent===true?1:0},'user_id',uid);
+ if(u.role==='creator')agents.resetSparkContext(uid);
+ return send(200,userView(uid));
  }
  if(path==='/api/discovery'&&req.method==='GET'){
  const q=new URL(req.url,'http://localhost').searchParams;let rows=all('SELECT u.id,u.role,p.name,p.language,p.category,p.city,p.bio FROM users u JOIN profiles p ON p.user_id=u.id WHERE p.is_public=1 AND u.id!=?',uid);for(const key of ['role','language','category','city'])if(q.get(key))rows=rows.filter(r=>r[key].toLowerCase().includes(q.get(key).toLowerCase()));return send(200,rows);
@@ -182,12 +255,13 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
  }
  const em=path.match(/^\/api\/experiments\/([^/]+)$/);
  if(em&&req.method==='PUT'){const e=one('SELECT * FROM experiments WHERE id=? AND owner=?',em[1],uid);if(!e)fail(404,'Experiment not found');update('experiments',experimentData(body,uid,e.id),'id',e.id);return send(200,one('SELECT * FROM experiments WHERE id=?',e.id));}
- if(path==='/api/interests'&&req.method==='GET')return send(200,all('SELECT i.*,p.name AS sender_name,q.name AS recipient_name FROM interests i JOIN profiles p ON p.user_id=i.sender JOIN profiles q ON q.user_id=i.recipient WHERE sender=? OR recipient=? ORDER BY created_at DESC',uid,uid));
+ if(path==='/api/interests'&&req.method==='GET')return send(200,all('SELECT i.*,(SELECT id FROM agreements WHERE invitation=i.id) agreement_id,p.name AS sender_name,q.name AS recipient_name FROM interests i JOIN profiles p ON p.user_id=i.sender JOIN profiles q ON q.user_id=i.recipient WHERE sender=? OR recipient=? ORDER BY created_at DESC',uid,uid));
  if(path==='/api/interests'&&req.method==='POST'){
  const recipient=str(body,'recipient',100);const target=one('SELECT u.role,p.is_public FROM users u JOIN profiles p ON p.user_id=u.id WHERE u.id=?',recipient);if(!target?.is_public||target.role===u.role)fail(400,'Choose a public profile of the other role');
  return send(201,insert('interests',{id:id(),sender:uid,recipient,kind:u.role==='creator'?'application':'invitation',message:str(body,'message',2000),status:'pending',created_at:now()}));
  }
- const im=path.match(/^\/api\/interests\/([^/]+)$/);if(im&&req.method==='PUT'){const i=one('SELECT * FROM interests WHERE id=? AND recipient=?',im[1],uid);if(!i)fail(404,'Interest not found');if(i.status!=='pending'&&i.status!==body.status)fail(409,'This invitation has already been answered');update('interests',{status:choice(body,'status',['accepted','declined'])},'id',i.id);return send(200,{ok:true});}
+ const im=path.match(/^\/api\/interests\/([^/]+)$/);if(im&&req.method==='PUT'){const i=one('SELECT * FROM interests WHERE id=? AND recipient=?',im[1],uid);if(!i)fail(404,'Interest not found');if(one('SELECT id FROM agreements WHERE invitation=?',i.id)&&body.status==='accepted')fail(409,'Open Campaigns and review the fixed terms first.');
+ if(i.status!=='pending'&&i.status!==body.status)fail(409,'This invitation has already been answered');update('interests',{status:choice(body,'status',['accepted','declined'])},'id',i.id);return send(200,{ok:true});}
  if(path==='/api/opportunities'&&req.method==='GET'){
    role('creator');
    return send(200,opportunities(db,uid));
@@ -202,7 +276,7 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
    update('campaigns',{listing:summary},'id',c.id);
    return send(200,{ok:true});
  }
- if(path==='/api/campaigns'&&req.method==='GET')return send(200,u.role==='brand'?all('SELECT * FROM campaigns WHERE brand=? ORDER BY created_at DESC',uid):all("SELECT DISTINCT c.id,c.title,c.deadline,CASE WHEN a.brand_accepted=1 AND a.creator_accepted=1 THEN c.brief ELSE 'Full guidance becomes available after both parties accept.' END AS brief,CASE WHEN a.brand_accepted=1 AND a.creator_accepted=1 THEN c.goal ELSE '' END AS goal FROM campaigns c JOIN agreements a ON a.campaign_id=c.id WHERE a.creator=?",uid));
+ if(path==='/api/campaigns'&&req.method==='GET')return send(200,u.role==='brand'?all('SELECT * FROM campaigns WHERE brand=? ORDER BY created_at DESC',uid):all("SELECT DISTINCT c.id,c.title,c.deadline,CASE WHEN a.brand_accepted=1 AND a.creator_accepted=1 THEN CASE WHEN a.plan_version IS NULL THEN c.brief ELSE a.deliverables END ELSE 'Full guidance becomes available after both parties accept.' END AS brief,CASE WHEN a.brand_accepted=1 AND a.creator_accepted=1 THEN c.goal ELSE '' END AS goal FROM campaigns c JOIN agreements a ON a.campaign_id=c.id WHERE a.creator=?",uid));
  if(path==='/api/campaigns'&&req.method==='POST'){role('brand');return send(201,insert('campaigns',{id:id(),brand:uid,title:str(body,'title',150),brief:str(body,'brief',10000),goal:str(body,'goal',2000),deadline:date(body,'deadline'),budget:num(body,'budget'),created_at:now()}));}
  if(path==='/api/agreements'&&req.method==='GET'){const rows=all('SELECT a.*,c.brand,c.title AS campaign_title FROM agreements a JOIN campaigns c ON c.id=a.campaign_id WHERE a.creator=? OR c.brand=? ORDER BY a.created_at DESC',uid,uid);return send(200,rows.map(agreementView));}
  if(path==='/api/agreements'&&req.method==='POST'){
@@ -214,17 +288,39 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
  const am=path.match(/^\/api\/agreements\/([^/]+)(?:\/(accept|payment|submissions|metrics))?$/);
  if(am){const a=agreement(am[1],uid);
  if(!am[2]&&req.method==='GET')return send(200,agreementView(a));
- if(am[2]==='accept'&&req.method==='POST'){update('agreements',u.role==='brand'?{brand_accepted:1}:{creator_accepted:1},'id',a.id);return send(200,agreementView(agreement(a.id,uid)));}
+ if(am[2]==='accept'&&req.method==='POST'){
+ if(a.invitation&&u.role==='creator'&&!a.creator_accepted){
+   if(!one("SELECT id FROM interests WHERE id=? AND status='pending'",a.invitation)||!u.is_public)fail(409,'Invitation declined or profile withdrawn.');
+   transaction(()=>{
+     update('interests',{status:'accepted'},'id',a.invitation);
+     update('agreements',{creator_accepted:1},'id',a.id);
+   });
+   return send(200,agreementView(agreement(a.id,uid)));
+ }
+ update('agreements',u.role==='brand'?{brand_accepted:1}:{creator_accepted:1},'id',a.id);return send(200,agreementView(agreement(a.id,uid)));}
  if(am[2]==='payment'&&req.method==='PUT'){role('brand');update('agreements',{payment_status:choice(body,'status',['unpaid','invoiced','paid','disputed']),payment_note:str(body,'note',2000)},'id',a.id);return send(200,{ok:true});}
  if(am[2]==='submissions'&&req.method==='POST'){
- role('creator');accepted(a);let url=str(body,'delivery_url',1000,false);if(url&&!/^https?:\/\//i.test(url))fail(400,'Delivery URL must use http or https');const version=(one('SELECT MAX(version) AS v FROM submissions WHERE agreement_id=?',a.id).v||0)+1;
- return send(201,insert('submissions',{id:id(),agreement_id:a.id,creator:uid,version,content:str(body,'content',20000),delivery_url:url,created_at:now()}));
+ role('creator');accepted(a);let url=a.invitation?'':str(body,'delivery_url',1000,false);if(url&&!/^https?:\/\//i.test(url))fail(400,'Delivery URL must use http or https');const version=(one('SELECT MAX(version) AS v FROM submissions WHERE agreement_id=?',a.id).v||0)+1;
+ let reel_job=null;
+ if(a.invitation){
+   reel_job=str(body,'reel_job',64);
+   const previous=agreementView(a);
+   if(body.base!==(previous.latest_submission?.id||'')||version>a.revisions+1||(version>1&&previous.approval_status!=='changes_requested'))
+     fail(409,'Check the latest review and remaining revision allowance.');
+   if(!one(`SELECT j.id FROM reel_jobs j JOIN reels r USING(project) JOIN reel_exports e ON e.job=j.id
+      WHERE j.id=? AND j.owner=? AND j.state='ready' AND r.approved=j.version`,reel_job,uid)
+      ||one('SELECT id FROM submissions WHERE agreement_id=? AND reel_job=?',a.id,reel_job))
+     fail(409,'Choose a new approved and exported cut.');
+   url='';
+ }
+ return send(201,insert('submissions',{id:id(),reel_job,agreement_id:a.id,creator:uid,version,content:str(body,'content',20000),delivery_url:url,created_at:now()}));
  }
  if(am[2]==='metrics'&&req.method==='GET')return send(200,all('SELECT * FROM metrics WHERE agreement_id=?',a.id));
  }
  const sm=path.match(/^\/api\/submissions\/([^/]+)\/review$/);
  if(sm&&req.method==='POST'){
  role('brand');const s=one('SELECT * FROM submissions WHERE id=?',sm[1]);if(!s)fail(404,'Submission not found');const a=agreement(s.agreement_id,uid);accepted(a);const latest=one('SELECT MAX(version) AS v FROM submissions WHERE agreement_id=?',a.id);if(latest.v!==s.version)fail(409,'Only the latest version can be reviewed');
+ if(a.invitation&&one('SELECT id FROM reviews WHERE submission_id=?',s.id))fail(409,'Already reviewed.');
  return send(201,insert('reviews',{id:id(),submission_id:s.id,brand:uid,decision:choice(body,'decision',['approved','changes_requested']),note:str(body,'note',4000),created_at:now()}));
  }
  if(path==='/api/metrics'&&req.method==='GET')return send(200,all('SELECT * FROM metrics WHERE owner=? ORDER BY observed_at DESC',uid));
@@ -242,7 +338,7 @@ export function createApp({database=':memory:',secure=false,directorModel=null,m
  return send(200,{campaign:c,creators:aa.length,accepted:aa.filter(a=>a.creator_accepted&&a.brand_accepted).length,approved_latest:aa.filter(a=>a.approval_status==='approved').length,delivered:aa.filter(a=>a.latest_submission?.delivery_url).length,fees:aa.reduce((o,a)=>(o[a.currency]=(o[a.currency]||0)+a.fee,o),{}),payment_statuses:aa.map(a=>({agreement:a.id,status:a.payment_status,note:a.payment_note})),metrics,missing_observations:metrics.filter(m=>m.value===null).length,recommendations:[metrics.length?'Review observations separately by platform, surface, age and paid/organic status before selecting the next test.':'Import creator-provided observations before judging performance.',aa.some(a=>a.approval_status==='changes_requested')?'Resolve requested edits before delivery.':'Confirm rights and disclosure before manual publication.', 'Choose one change for the next campaign. Attributed orders are not evidence of causal lift.'],caution:'Manual records only; no payment verification, causal lift estimate, or automatic posting.'});
  }
  if(path==='/api/export'&&req.method==='GET'){
- insert('privacy_requests',{id:id(),owner:uid,kind:'export',status:'completed',created_at:now()});return send(200,{exported_at:now(),agent_preferences:agents.preferences(uid),agent_conversations:agents.exportRuns(uid),agent_loops:loops.list(uid),profile:u,projects:all('SELECT * FROM projects WHERE owner=?',uid),workflows:all('SELECT * FROM workflow_runs WHERE owner=?',uid),experiments:all('SELECT * FROM experiments WHERE owner=?',uid),metrics:all('SELECT * FROM metrics WHERE owner=?',uid),interests:all('SELECT * FROM interests WHERE sender=? OR recipient=?',uid,uid),campaigns:all('SELECT * FROM campaigns WHERE brand=?',uid),agreements:all('SELECT a.*,c.brand FROM agreements a JOIN campaigns c ON c.id=a.campaign_id WHERE a.creator=? OR c.brand=?',uid,uid).map(agreementView),privacy_requests:all('SELECT * FROM privacy_requests WHERE owner=?',uid)});
+ insert('privacy_requests',{id:id(),owner:uid,kind:'export',status:'completed',created_at:now()});return send(200,{exported_at:now(),campaign_plans:all('SELECT p.* FROM campaign_plans p JOIN campaigns c ON p.campaign_id=c.id WHERE c.brand=?',uid),studio_defaults:one('SELECT settings FROM studio_defaults WHERE owner=?',uid)?.settings||null,agent_preferences:agents.preferences(uid),agent_conversations:agents.exportRuns(uid),agent_loops:loops.list(uid),profile:u,projects:all('SELECT * FROM projects WHERE owner=?',uid),workflows:all('SELECT * FROM workflow_runs WHERE owner=?',uid),experiments:all('SELECT * FROM experiments WHERE owner=?',uid),metrics:all('SELECT * FROM metrics WHERE owner=?',uid),interests:all('SELECT * FROM interests WHERE sender=? OR recipient=?',uid,uid),campaigns:all('SELECT * FROM campaigns WHERE brand=?',uid),agreements:all('SELECT a.*,c.brand FROM agreements a JOIN campaigns c ON c.id=a.campaign_id WHERE a.creator=? OR c.brand=?',uid,uid).map(agreementView),privacy_requests:all('SELECT * FROM privacy_requests WHERE owner=?',uid)});
  }
  if(path==='/api/account'&&req.method==='DELETE'){
  if(str(body,'confirmation',100)!=='DELETE MY ACCOUNT')fail(400,'Type DELETE MY ACCOUNT');if(!passwordMatches(str(body,'password',256),one('SELECT password FROM users WHERE id=?',uid).password))fail(403,'Incorrect password');agents.stop(uid);transaction(()=>run('DELETE FROM users WHERE id=?',uid));res.setHeader('Set-Cookie','loopy_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{deleted:true});
